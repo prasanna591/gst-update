@@ -17,11 +17,36 @@ function GoogleIcon() {
 }
 
 function messageFor(error, fallback) {
-  if (!error.response) {
-    return "Cannot reach the server. Check that GST Office is running and try again.";
-  }
+  const status = error.response?.status;
   const detail = error.response?.data?.detail;
-  return typeof detail === "string" && detail ? detail : fallback;
+
+  if (!error.response) {
+    return "Cannot reach the local service. Make sure GST Office backend is running and try again.";
+  }
+
+  if (status === 401) {
+    return "Incorrect email or password. If this is a new device, complete the one-time admin setup first.";
+  }
+
+  if (status === 403) {
+    if (typeof detail === "string") {
+      if (detail.includes("disabled")) return "This account has been disabled. Contact an administrator.";
+      if (detail.includes("Staff access")) return "Staff access is currently disabled. Use an Admin account.";
+      return detail;
+    }
+    return "Access forbidden. Contact an administrator.";
+  }
+
+  if (status === 404) {
+    return "The requested service was not found.";
+  }
+
+  if (status === 429) {
+    return typeof detail === "string" && detail ? detail : "Too many failed attempts. Try again later.";
+  }
+
+  if (typeof detail === "string" && detail) return detail;
+  return fallback;
 }
 
 function safeGoogleAuthUrl(value) {
