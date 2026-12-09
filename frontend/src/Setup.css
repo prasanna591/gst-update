@@ -42,6 +42,7 @@
   font-size: 26px;
   font-weight: 800;
 }
+.setup-logo img { width: 100%; height: 100%; object-fit: contain; border-radius: inherit; }
 
 .setup-brand-name {
   display: grid;

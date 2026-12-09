@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Eye, EyeOff, CalendarDays, Users, ShieldCheck } from "lucide-react";
 import { useAuth } from "./authContext";
+import { useBranding } from "./brandingContext";
 import api from "./api";
 import ForgotPassword from "./ForgotPassword";
 
@@ -23,8 +24,29 @@ function messageFor(error, fallback) {
   return typeof detail === "string" && detail ? detail : fallback;
 }
 
+function safeGoogleAuthUrl(value) {
+  try {
+    const parsed = new URL(value);
+    if (parsed.protocol !== "https:") return "";
+    const host = parsed.hostname.toLowerCase();
+    if (
+      host === "accounts.google.com" &&
+      (parsed.pathname.startsWith("/o/oauth2/") || parsed.pathname.startsWith("/oauth2/"))
+    ) {
+      return parsed.href;
+    }
+    if (host === "oauth2.googleapis.com" && parsed.pathname.startsWith("/token")) {
+      return parsed.href;
+    }
+    return "";
+  } catch {
+    return "";
+  }
+}
+
 export default function Login() {
-  const { login, loginWithToken } = useAuth();
+  const branding = useBranding();
+  const { login, loginWithUser } = useAuth();
   const [forgot, setForgot] = useState(false);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -72,8 +94,10 @@ export default function Login() {
     setGoogleBusy(true);
     try {
       const res = await api.post("/api/auth/google/start");
-      const { state, url } = res.data;
+      const { state } = res.data;
+      const url = safeGoogleAuthUrl(res.data.url);
       setGoogleUrl(url);
+      if (!url) setError("Google returned an invalid sign-in link.");
       setGoogleHint("Finish signing in in your browser, then come back here.");
       clearInterval(poll.current);
       let checks = 0;
@@ -90,7 +114,7 @@ export default function Login() {
           const result = await api.get("/api/auth/google/result", { params: { state } });
           if (result.data.status === "ok") {
             clearInterval(poll.current);
-            loginWithToken(result.data.token, result.data.user);
+            await loginWithUser(result.data.user);
           } else if (result.data.status === "error") {
             clearInterval(poll.current);
             setGoogleBusy(false);
@@ -116,8 +140,8 @@ export default function Login() {
     <div className="login-page">
       <aside className="login-side">
         <div className="brand">
-          <div className="brand-icon">G</div>
-          <div><strong>GST Office</strong><small>Client management</small></div>
+          <div className="brand-icon">{branding.logo ? <img src={branding.logo} alt="" /> : branding.name.charAt(0).toUpperCase()}</div>
+          <div><strong>{branding.name}</strong><small>{branding.tagline}</small></div>
         </div>
         <div>
           <h2>Every client and every GST deadline in one place.</h2>
@@ -154,8 +178,8 @@ export default function Login() {
 
           {!googleConfigured && (
             <p className="google-hint">
-              Google sign-in is not configured. Add your Google credentials to the
-              app's <code>.env</code> file and restart.
+              Google sign-in is not configured. Ask an administrator to save the
+              Google OAuth credentials in Settings under Google sign-in setup.
             </p>
           )}
           {googleBusy && googleHint && (

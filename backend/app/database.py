@@ -2,20 +2,18 @@ import os
 import sys
 from pathlib import Path
 
-from dotenv import load_dotenv
 from sqlalchemy import create_engine, event, text
 from sqlalchemy.orm import sessionmaker
 
-load_dotenv()
+from app.local_config import load_user_env, user_config_dir
+
+load_user_env()
 
 FROZEN = getattr(sys, "frozen", False)
 
 
 def data_dir() -> Path:
-    base = os.getenv("APPDATA") or str(Path.home())
-    folder = Path(base) / "GSTClientApp"
-    folder.mkdir(parents=True, exist_ok=True)
-    return folder
+    return user_config_dir()
 
 
 if FROZEN:

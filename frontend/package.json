@@ -62,24 +62,13 @@
         "filter": [
           "**/*"
         ]
-      },
-      {
-        "from": ".",
-        "to": ".",
-        "filter": [
-          ".env"
-        ]
-      },
-      {
-        "from": "..",
-        "to": ".",
-        "filter": [
-          ".env"
-        ]
       }
     ],
     "win": {
       "target": "nsis"
+    },
+    "nsis": {
+      "runAfterFinish": false
     }
   }
 }

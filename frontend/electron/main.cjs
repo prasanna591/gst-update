@@ -1,15 +1,19 @@
 const { app, BrowserWindow, dialog, ipcMain, Notification, shell } = require("electron");
 const path = require("path");
+const os = require("os");
 const { spawn } = require("child_process");
 const fs = require("fs");
 const http = require("http");
 
 let mainWindow;
 let backendProcess;
-let backendLogStream;
+let backendLogFd;
 let quitting = false;
 
 const isDev = !app.isPackaged;
+const TRUSTED_ORIGIN = isDev ? "http://127.0.0.1:5173" : "http://127.0.0.1:8077";
+const BLOCKED_PROTOCOLS = new Set(["file:", "javascript:", "data:", "blob:"]);
+const EXTERNAL_HOSTS = new Set(["accounts.google.com", "oauth2.googleapis.com"]);
 const projectRoot = path.resolve(__dirname, "../..");
 const HEALTH_URL = "http://127.0.0.1:8077/api/health";
 const devPython = path.join(projectRoot, "venv_build", "Scripts", "python.exe");
@@ -24,6 +28,46 @@ const BACKEND = isDev
       args: [],
       cwd: path.join(process.resourcesPath, "backend"),
     };
+
+function parseUrl(value) {
+  try {
+    return new URL(value);
+  } catch (error) {
+    return null;
+  }
+}
+
+function isBlockedProtocol(parsed) {
+  return Boolean(parsed && BLOCKED_PROTOCOLS.has(parsed.protocol));
+}
+
+function isTrustedUrl(parsed) {
+  return Boolean(parsed && parsed.origin === TRUSTED_ORIGIN);
+}
+
+function isAllowedExternalUrl(parsed) {
+  return Boolean(
+    parsed &&
+      parsed.protocol === "https:" &&
+      EXTERNAL_HOSTS.has(parsed.hostname.toLowerCase())
+  );
+}
+
+function isAllowedNavigation(url, currentUrl) {
+  const target = parseUrl(url);
+  if (!target || isBlockedProtocol(target)) return false;
+  if (isTrustedUrl(target)) return true;
+  const current = parseUrl(currentUrl);
+  if (!current || isBlockedProtocol(current)) return false;
+  return (
+    target.protocol === current.protocol &&
+    target.hostname === current.hostname &&
+    target.port === current.port &&
+    target.pathname === current.pathname &&
+    target.search === current.search &&
+    target.hash !== current.hash
+  );
+}
 
 ipcMain.handle("desktop-notify", async (event, payload = {}) => {
   if (!Notification || !Notification.isSupported()) return false;
@@ -48,9 +92,20 @@ ipcMain.handle("desktop-notify", async (event, payload = {}) => {
   }
 });
 
+function desktopToken() {
+  try {
+    const base = process.env.APPDATA || path.join(os.homedir(), ".gstclientapp");
+    const file = path.join(base, "GSTClientApp", "desktop_token.json");
+    const parsed = JSON.parse(fs.readFileSync(file, "utf8"));
+    return typeof parsed.token === "string" ? parsed.token : "";
+  } catch (error) {
+    return "";
+  }
+}
+
 function probeBackend() {
   return new Promise((resolve) => {
-    const req = http.get(HEALTH_URL, (res) => {
+    const req = http.get(HEALTH_URL, { headers: { "X-Desktop-Token": desktopToken() } }, (res) => {
       let body = "";
       res.on("data", (chunk) => {
         body += chunk;
@@ -89,19 +144,56 @@ function backendMatches(data) {
   }
 }
 
-function ensureBackendLog() {
-  if (!backendLogStream || backendLogStream.destroyed) {
-    backendLogStream = fs.createWriteStream(
-      path.join(app.getPath("userData"), "backend.log"),
-      { flags: "a" }
-    );
+const MAX_BACKEND_LOG_BYTES = 5 * 1024 * 1024;
+let backendRestartCount = 0;
+let backendRestartWindowStart = 0;
+
+function rotateLogFile(file) {
+  try {
+    if (!fs.existsSync(file)) return;
+    const { size } = fs.statSync(file);
+    if (size <= MAX_BACKEND_LOG_BYTES) return;
+    const old = `${file}.old`;
+    if (fs.existsSync(old)) fs.unlinkSync(old);
+    fs.renameSync(file, old);
+  } catch (error) {
+    console.error("Log rotation failed:", error);
   }
-  return backendLogStream;
+}
+
+function ensureBackendLog() {
+  if (backendLogFd === undefined) {
+    const userData = app.getPath("userData");
+    fs.mkdirSync(userData, { recursive: true });
+    const logPath = path.join(userData, "backend.log");
+    rotateLogFile(logPath);
+    backendLogFd = fs.openSync(logPath, "a");
+  }
+  return backendLogFd;
+}
+
+function writeBackendLog(message) {
+  try {
+    fs.writeSync(ensureBackendLog(), message);
+  } catch (error) {
+    console.error("Backend log write failed:", error);
+  }
+}
+
+function nextBackendRestartDelay() {
+  const now = Date.now();
+  if (now - backendRestartWindowStart > 60000) {
+    backendRestartWindowStart = now;
+    backendRestartCount = 0;
+  }
+  backendRestartCount += 1;
+  if (backendRestartCount > 10) return null;
+  return Math.min(30000, 1500 * Math.max(1, backendRestartCount));
 }
 
 function startBackend() {
   const log = ensureBackendLog();
-  log.write(`\n[${new Date().toISOString()}] Starting backend\n`);
+  writeBackendLog(`\n[${new Date().toISOString()}] Starting backend\n`);
   const child = spawn(BACKEND.command, BACKEND.args, {
     cwd: BACKEND.cwd,
     stdio: isDev ? "inherit" : ["ignore", log, log],
@@ -111,18 +203,30 @@ function startBackend() {
 
   child.on("error", (error) => {
     console.error("Backend startup failed:", error);
+    writeBackendLog(`[${new Date().toISOString()}] Backend startup failed: ${error.message}\n`);
   });
 
   child.on("exit", (code) => {
     if (backendProcess === child) backendProcess = undefined;
     if (!quitting) {
+      const delay = nextBackendRestartDelay();
       const message = `[${new Date().toISOString()}] Backend exited unexpectedly with code ${code}`;
       console.error(message);
-      ensureBackendLog().write(`${message}\n`);
+      writeBackendLog(`${message}\n`);
+      if (delay === null) {
+        const fatal = `${message}. Automatic restart paused after repeated failures.\n`;
+        writeBackendLog(fatal);
+        dialog.showErrorBox(
+          "Backend stopped",
+          "The local backend stopped repeatedly and was paused to protect your system. Restart the app after checking the logs."
+        );
+        return;
+      }
       setTimeout(async () => {
+        if (quitting) return;
         const probe = await probeBackend();
         if (!quitting && !probe.alive) startBackend();
-      }, 1500);
+      }, delay);
     }
   });
 }
@@ -169,31 +273,36 @@ async function createWindow() {
   });
 
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
-    let parsed;
-    try {
-      parsed = new URL(url);
-    } catch (error) {
-      return { action: "deny" };
-    }
+    const parsed = parseUrl(url);
+    if (!parsed || isBlockedProtocol(parsed)) return { action: "deny" };
+    if (isTrustedUrl(parsed)) return { action: "allow" };
+    if (!isAllowedExternalUrl(parsed)) return { action: "deny" };
 
-    if (parsed.protocol === "http:" || parsed.protocol === "https:") {
-      if (parsed.hostname === "127.0.0.1" || parsed.hostname === "localhost") {
-        return { action: "allow" };
-      }
-      dialog.showMessageBox(mainWindow, {
-        type: "question",
-        title: "Open external link",
-        message: "Open this link in your browser?",
-        detail: url,
-        buttons: ["Open", "Cancel"],
-        defaultId: 1,
-        cancelId: 1,
-      }).then(({ response }) => {
-        if (response === 0) shell.openExternal(url);
-      }).catch((error) => console.error("Could not open external link:", error));
-    }
+    dialog.showMessageBox(mainWindow, {
+      type: "question",
+      title: "Open external link",
+      message: "Open this link in your browser?",
+      detail: parsed.href,
+      buttons: ["Open", "Cancel"],
+      defaultId: 1,
+      cancelId: 1,
+    }).then(({ response }) => {
+      if (response === 0) shell.openExternal(parsed.href);
+    }).catch((error) => console.error("Could not open external link:", error));
 
     return { action: "deny" };
+  });
+
+  mainWindow.webContents.on("will-navigate", (event, url) => {
+    if (!isAllowedNavigation(url, mainWindow.webContents.getURL())) {
+      event.preventDefault();
+    }
+  });
+
+  mainWindow.webContents.on("will-frame-navigate", (event, details) => {
+    if (!isAllowedNavigation(details.url, mainWindow.webContents.getURL())) {
+      event.preventDefault();
+    }
   });
 
   if (isDev) {
@@ -217,43 +326,61 @@ async function showStartupError(error) {
   return response === 0;
 }
 
-app.whenReady().then(async () => {
-  while (!quitting) {
-    try {
-      await ensureBackend();
-      await createWindow();
-      break;
-    } catch (error) {
-      if (mainWindow && !mainWindow.isDestroyed()) {
-        mainWindow.close();
-        mainWindow = undefined;
-      }
-      const retry = await showStartupError(error);
-      if (!retry) {
-        app.quit();
-        break;
-      }
+if (!app.requestSingleInstanceLock()) {
+  app.quit();
+} else {
+  app.on("second-instance", () => {
+    if (mainWindow) {
+      if (mainWindow.isMinimized()) mainWindow.restore();
+      mainWindow.focus();
     }
-  }
+  });
 
-  app.on("activate", async () => {
-    if (BrowserWindow.getAllWindows().length === 0 && !quitting) {
+  app.whenReady().then(async () => {
+    while (!quitting) {
       try {
         await ensureBackend();
         await createWindow();
+        break;
       } catch (error) {
-        await showStartupError(error);
+        if (mainWindow && !mainWindow.isDestroyed()) {
+          mainWindow.close();
+          mainWindow = undefined;
+        }
+        const retry = await showStartupError(error);
+        if (!retry) {
+          app.quit();
+          break;
+        }
       }
     }
+
+    app.on("activate", async () => {
+      if (BrowserWindow.getAllWindows().length === 0 && !quitting) {
+        try {
+          await ensureBackend();
+          await createWindow();
+        } catch (error) {
+          await showStartupError(error);
+        }
+      }
+    });
   });
-});
+}
 
 app.on("before-quit", () => {
   quitting = true;
   if (backendProcess && backendProcess.exitCode === null) {
     backendProcess.kill();
   }
-  if (backendLogStream) backendLogStream.end();
+  if (backendLogFd !== undefined) {
+    try {
+      fs.closeSync(backendLogFd);
+    } catch (error) {
+      // ignore close errors during shutdown
+    }
+    backendLogFd = undefined;
+  }
 });
 
 app.on("window-all-closed", () => {

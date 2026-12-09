@@ -91,6 +91,46 @@ class AuditorResponse(AuditorCreate):
     model_config = ConfigDict(from_attributes=True)
 
 
+class AuditorPaymentCreate(BaseModel):
+    amount: float = Field(gt=0)
+    payment_date: date = Field(default_factory=date.today)
+    method: str = Field(default="Cash", max_length=30)
+    reference: str | None = Field(default=None, max_length=100)
+    notes: str | None = None
+    create_expense: bool = True
+
+
+class AuditorPaymentResponse(BaseModel):
+    id: int
+    auditor_id: int
+    auditor_name: str | None = None
+    amount: float
+    payment_date: date
+    method: str
+    reference: str | None = None
+    notes: str | None = None
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class ExpenseCreate(BaseModel):
+    category: str = Field(default="Other", min_length=1, max_length=40)
+    description: str = Field(min_length=1, max_length=200)
+    amount: float = Field(gt=0)
+    expense_date: date = Field(default_factory=date.today)
+    method: str = Field(default="Cash", max_length=30)
+    auditor_id: int | None = None
+    reference: str | None = Field(default=None, max_length=100)
+    notes: str | None = None
+
+
+class ExpenseResponse(ExpenseCreate):
+    id: int
+    auditor_name: str | None = None
+
+    model_config = ConfigDict(from_attributes=True)
+
+
 class FilingCreate(BaseModel):
     client_id: int
     return_type: str = Field(min_length=1, max_length=20)
@@ -133,6 +173,10 @@ class UserResponse(BaseModel):
 class TokenResponse(BaseModel):
     access_token: str
     token_type: str = "bearer"
+    user: UserResponse
+
+
+class LoginResponse(BaseModel):
     user: UserResponse
 
 

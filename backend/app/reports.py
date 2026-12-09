@@ -22,6 +22,14 @@ STATUS_VALUES = {
     "fees": {"Pending", "Partial", "Paid", "Overdue"},
     "tasks": {"Pending", "Done", "Overdue"},
 }
+CSV_FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r")
+
+
+def _csv_value(value) -> str:
+    text = "" if value is None else str(value)
+    if text.startswith(CSV_FORMULA_PREFIXES):
+        return "'" + text
+    return text
 
 
 class TemplateIn(BaseModel):
@@ -454,13 +462,13 @@ def reports(
         if format == "csv":
             buffer = StringIO()
             writer = csv.writer(buffer)
-            writer.writerow(["section", "metric", "value"])
+            writer.writerow([_csv_value(value) for value in ("section", "metric", "value")])
             for key, value in data.items():
                 if isinstance(value, dict):
                     for sub_key, sub_value in value.items():
-                        writer.writerow([key, sub_key, sub_value])
+                        writer.writerow([_csv_value(key), _csv_value(sub_key), _csv_value(sub_value)])
                 else:
-                    writer.writerow([key, "count", value])
+                    writer.writerow([_csv_value(key), _csv_value("count"), _csv_value(value)])
             buffer.seek(0)
             return StreamingResponse(
                 iter([buffer.getvalue()]),
@@ -520,12 +528,16 @@ def reports(
     if group_by:
         fieldnames = [group_by] + [name for name in fieldnames if name != group_by]
 
-    writer = csv.DictWriter(buffer, fieldnames=fieldnames, extrasaction="ignore")
+    writer = csv.DictWriter(
+        buffer,
+        fieldnames=[_csv_value(name) for name in fieldnames],
+        extrasaction="ignore",
+    )
     writer.writeheader()
     for row in rows:
         if group_by:
             row = {**row, group_by: _group_key(row, section, group_by)}
-        writer.writerow(row)
+        writer.writerow({_csv_value(key): _csv_value(value) for key, value in row.items()})
 
     buffer.seek(0)
     return StreamingResponse(

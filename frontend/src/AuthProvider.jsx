@@ -2,50 +2,25 @@ import { useEffect, useState } from "react";
 import { AuthContext } from "./authContext";
 import api from "./api";
 
-const KEY = "gst_token";
-
-function tokenExpired(token) {
-  try {
-    let part = token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/");
-    part += "=".repeat((4 - (part.length % 4)) % 4);
-    const payload = JSON.parse(atob(part));
-    return typeof payload.exp === "number" && payload.exp * 1000 <= Date.now();
-  } catch {
-    return true;
-  }
-}
-
-function setAuthHeader(token) {
-  if (token) {
-    api.defaults.headers.common.Authorization = `Bearer ${token}`;
-  } else {
-    delete api.defaults.headers.common.Authorization;
-  }
-}
+const LEGACY_TOKEN_KEY = "gst_token";
 
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
-  const [checking, setChecking] = useState(() => Boolean(localStorage.getItem(KEY)));
+  const [checking, setChecking] = useState(true);
 
   function logout() {
-    localStorage.removeItem(KEY);
-    setAuthHeader(null);
     setUser(null);
   }
 
-  // On page load: restore the session if a saved token is still valid
   useEffect(() => {
-    const token = localStorage.getItem(KEY);
-    if (!token) return;
-    setAuthHeader(token);
+    localStorage.removeItem(LEGACY_TOKEN_KEY);
     api
       .get("/api/auth/me")
       .then((res) => setUser(res.data))
-      .catch(() => logout())
+      .catch(() => setUser(null))
       .finally(() => setChecking(false));
   }, []);
 
-  // If the token expires, send the person back to the login page
   useEffect(() => {
     const id = api.interceptors.response.use(
       (res) => res,
@@ -53,17 +28,14 @@ export function AuthProvider({ children }) {
         const url = err.config?.url || "";
         const detail = err.response?.data?.detail;
         if (err.response?.status === 401 && !url.includes("/api/auth/login")) {
-          const token = localStorage.getItem(KEY);
-          if (url.includes("/api/auth/me") || !token || tokenExpired(token)) {
-            logout();
-          }
+          setUser(null);
         }
         if (
           err.response?.status === 403 &&
           typeof detail === "string" &&
           detail.includes("Staff access is currently disabled")
         ) {
-          logout();
+          setUser(null);
         }
         return Promise.reject(err);
       }
@@ -73,17 +45,21 @@ export function AuthProvider({ children }) {
 
   async function login(email, password) {
     const res = await api.post("/api/auth/login", { email, password });
-    loginWithToken(res.data.access_token, res.data.user);
-  }
-
-  function loginWithToken(token, nextUser) {
-    localStorage.setItem(KEY, token);
-    setAuthHeader(token);
+    const nextUser = res.data.user || (await api.get("/api/auth/me")).data;
     setUser(nextUser);
   }
 
+  async function loginWithUser(nextUser) {
+    if (nextUser) {
+      setUser(nextUser);
+      return;
+    }
+    const res = await api.get("/api/auth/me");
+    setUser(res.data);
+  }
+
   return (
-    <AuthContext.Provider value={{ user, checking, login, loginWithToken, logout }}>
+    <AuthContext.Provider value={{ user, checking, login, loginWithUser, logout }}>
       {children}
     </AuthContext.Provider>
   );

@@ -1,8 +1,8 @@
 import base64
 import hashlib
+import hmac
 import html
 import json
-import os
 import secrets
 import threading
 import time
@@ -11,21 +11,17 @@ import urllib.parse
 import urllib.request
 import webbrowser
 
-from fastapi import APIRouter, HTTPException, Response
+from fastapi import APIRouter, HTTPException, Request, Response
 from fastapi.responses import HTMLResponse
 
-from app.auth import STAFF_ACCESS_ENABLED, STAFF_DISABLED_MESSAGE
+from app.auth import STAFF_ACCESS_ENABLED, STAFF_DISABLED_MESSAGE, set_access_cookie
 from app.database import SessionLocal
-from app.google_config import CLIENT_ID, CONFIG_PATH, CLIENT_SECRET, is_configured
+from app.oauth_config import auth_redirect_uri, client_id, client_secret, is_configured
 from app.models import User
 from app.security import create_token
 
 router = APIRouter(prefix="/api/auth/google", tags=["Auth"])
 
-REDIRECT = os.getenv(
-    "GOOGLE_AUTH_REDIRECT_URI",
-    "http://127.0.0.1:8077/api/auth/google/callback",
-)
 SCOPE = "openid email profile"
 TTL = 600
 PENDING: dict[str, tuple[str, float]] = {}
@@ -86,20 +82,16 @@ def _page(title: str, message: str, ok: bool = False) -> str:
 
 @router.get("/status")
 def status():
-    return {
-        "configured": is_configured(),
-        "config_path": str(CONFIG_PATH) if CONFIG_PATH else None,
-        "redirect_uri": REDIRECT,
-    }
+    return {"configured": is_configured()}
 
 
 @router.post("/start")
-def start():
+def start(request: Request, response: Response):
     if not is_configured():
         raise HTTPException(
             status_code=503,
-            detail="Google sign-in is not configured. Add GOOGLE_CLIENT_ID and "
-                   "GOOGLE_CLIENT_SECRET to the app's .env file, then restart.",
+            detail="Google sign-in is not configured. Ask an administrator to "
+                   "add the Google OAuth credentials in Settings.",
         )
     _cleanup()
     verifier = secrets.token_urlsafe(64)
@@ -113,8 +105,8 @@ def start():
         PENDING[state] = (verifier, time.time())
         RESULTS[state] = ({"status": "pending"}, time.time())
     url = "https://accounts.google.com/o/oauth2/v2/auth?" + urllib.parse.urlencode({
-        "client_id": CLIENT_ID,
-        "redirect_uri": REDIRECT,
+        "client_id": client_id(),
+        "redirect_uri": auth_redirect_uri(),
         "response_type": "code",
         "scope": SCOPE,
         "state": state,
@@ -122,6 +114,15 @@ def start():
         "code_challenge_method": "S256",
         "prompt": "select_account",
     })
+    response.set_cookie(
+        "gst_oauth_state",
+        state,
+        max_age=TTL,
+        httponly=True,
+        samesite="lax",
+        secure=request.url.scheme == "https",
+        path="/",
+    )
     try:
         webbrowser.open(url)
     except Exception:
@@ -130,20 +131,28 @@ def start():
 
 
 @router.get("/result")
-def result(state: str, response: Response):
+def result(state: str, request: Request, response: Response):
     response.headers["Cache-Control"] = "no-store"
+    cookie_state = request.cookies.get("gst_oauth_state", "")
+    response.delete_cookie("gst_oauth_state", path="/")
     _cleanup()
+    if not cookie_state or not hmac.compare_digest(cookie_state, state):
+        raise HTTPException(404, "The sign-in request expired. Please try again.")
     with LOCK:
-        item = RESULTS.get(state)
+        item = RESULTS.pop(state, None)
     if not item:
         raise HTTPException(404, "The sign-in request expired. Please try again.")
-    return item[0]
+    if item[0].get("token"):
+        set_access_cookie(response, request, item[0]["token"])
+    return {key: value for key, value in item[0].items() if key != "token"}
 
 
 @router.get("/callback", response_class=HTMLResponse)
-def callback(code: str = "", state: str = "", error: str = ""):
+def callback(request: Request, code: str = "", state: str = "", error: str = ""):
     with LOCK:
         pending = PENDING.pop(state, None) if state else None
+    cookie_state = request.cookies.get("gst_oauth_state", "")
+    state_ok = bool(state and cookie_state and hmac.compare_digest(cookie_state, state))
 
     def fail(message: str, status_code: int = 400) -> HTMLResponse:
         if state:
@@ -151,8 +160,8 @@ def callback(code: str = "", state: str = "", error: str = ""):
         return HTMLResponse(_page("Sign-in failed", message), status_code=status_code)
 
     if error:
-        return fail(f"Google did not complete the sign-in: {error}")
-    if not code or not pending:
+        return fail("Google did not complete the sign-in. Please try again.")
+    if not code or not pending or not state_ok:
         return fail("The sign-in request expired or was already used. Try again in the app.")
     verifier, created = pending
     if time.time() - created > TTL:
@@ -160,12 +169,12 @@ def callback(code: str = "", state: str = "", error: str = ""):
 
     try:
         tokens = _form("https://oauth2.googleapis.com/token", {
-            "client_id": CLIENT_ID,
-            "client_secret": CLIENT_SECRET,
+            "client_id": client_id(),
+            "client_secret": client_secret(),
             "code": code,
             "code_verifier": verifier,
             "grant_type": "authorization_code",
-            "redirect_uri": REDIRECT,
+            "redirect_uri": auth_redirect_uri(),
         })
         if not tokens.get("access_token"):
             raise RuntimeError("Google did not return an access token")

@@ -20,6 +20,8 @@ from app.mail_config import (
 )
 from app.mailer import send_mail
 from app.models import Client, Fee, Invoice, InvoiceTemplate
+from app.branding import read_branding, safe_logo
+from app.safe_like import LIKE_ESCAPE, like_pattern
 
 router = APIRouter(prefix="/api/invoices", tags=["Invoices"])
 
@@ -183,7 +185,13 @@ def _invoice_html(
     currency = escape(str(config.get("currency") or "₹"))
     accent = config["accent_color"]
 
-    business_name = escape(str(config.get("business_name") or BUSINESS_NAME))
+    branding = read_branding()
+    logo = safe_logo(branding.get("logo") or "")
+    logo_html = f'<img class="brand-logo" src="{logo}" alt="">' if logo else ""
+    configured_name = str(config.get("business_name") or "").strip()
+    if not configured_name or configured_name == BUSINESS_NAME:
+        configured_name = str(branding.get("name") or BUSINESS_NAME)
+    business_name = escape(configured_name)
     logo_text = escape(str(config.get("logo_text") or ""))
     business_address = escape(str(config.get("address") or "")).replace("\n", "<br>")
     bank_details = escape(str(config.get("bank_details") or "")).replace("\n", "<br>")
@@ -222,11 +230,13 @@ def _invoice_html(
 <html>
 <head>
 <meta charset="utf-8">
+<script src="/preview-print.js"></script>
 <title>{escape(invoice.invoice_no)}</title>
 <style>
   body {{ font-family: Arial, sans-serif; color: #1e293b; margin: 40px; }}
   .sheet {{ max-width: 760px; margin: auto; border: 1px solid #e2e8f0; padding: 32px; }}
   .top {{ display: flex; justify-content: space-between; gap: 24px; border-bottom: 2px solid {accent}; padding-bottom: 18px; }}
+  .brand-logo {{ display: block; max-width: 96px; max-height: 72px; object-fit: contain; margin-bottom: 10px; }}
   h1 {{ margin: 0 0 4px; font-size: 24px; }}
   h2 {{ color: {accent}; margin: 0 0 4px; font-size: 30px; letter-spacing: 1px; }}
   .muted {{ color: #64748b; font-size: 13px; line-height: 1.5; }}
@@ -244,6 +254,7 @@ def _invoice_html(
   <div class="sheet">
     <div class="top">
       <div>
+        {logo_html}
         {f'<div class="muted">{logo_text}</div>' if logo_text else ''}
         <h1>{business_name}</h1>
         <div class="muted">{business_address}<br>{business_contact}</div>
@@ -426,13 +437,13 @@ def list_invoices(
     if to_date:
         query = query.filter(Invoice.issued_date <= to_date)
     if search and search.strip():
-        term = f"%{search.strip()}%"
+        term = like_pattern(search.strip())
         query = query.filter(
             or_(
-                Invoice.invoice_no.ilike(term),
-                Invoice.purpose.ilike(term),
-                Client.client_name.ilike(term),
-                Client.business_name.ilike(term),
+                Invoice.invoice_no.ilike(term, escape=LIKE_ESCAPE),
+                Invoice.purpose.ilike(term, escape=LIKE_ESCAPE),
+                Client.client_name.ilike(term, escape=LIKE_ESCAPE),
+                Client.business_name.ilike(term, escape=LIKE_ESCAPE),
             )
         )
     rows = query.order_by(Invoice.issued_date.desc(), Invoice.id.desc()).all()

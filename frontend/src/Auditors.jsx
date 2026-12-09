@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import {
-  Plus, Search, Pencil, X, RefreshCw, UserCheck, CheckCircle2, AlertCircle,
+  Plus, Search, Pencil, X, RefreshCw, UserCheck, CheckCircle2, AlertCircle, IndianRupee, Trash2,
 } from "lucide-react";
 import api from "./api";
 import DetailCard from "./DetailCard";
@@ -21,6 +21,10 @@ export default function Auditors() {
   const [saving, setSaving] = useState(false);
   const [toast, setToast] = useState(null);
   const [detail, setDetail] = useState(null);
+  const [paying, setPaying] = useState(null);
+  const [payments, setPayments] = useState([]);
+  const [payForm, setPayForm] = useState({ amount: "", payment_date: new Date().toLocaleDateString("en-CA"), method: "Cash", reference: "", notes: "" });
+  const [paySaving, setPaySaving] = useState(false);
 
   const notify = useCallback((type, message) => {
     setToast({ type, message });
@@ -101,6 +105,40 @@ export default function Auditors() {
       setSaving(false);
     }
   }
+
+  async function openPayments(auditor) {
+    setPaying(auditor);
+    setPayForm({ amount: "", payment_date: new Date().toLocaleDateString("en-CA"), method: "Cash", reference: "", notes: "" });
+    try {
+      const res = await api.get(`/api/auditors/${auditor.id}/payments`);
+      setPayments(res.data);
+    } catch { setPayments([]); notify("error", "Could not load auditor payments."); }
+  }
+
+  async function savePayment(e) {
+    e.preventDefault(); if (!paying) return; setPaySaving(true);
+    try {
+      await api.post(`/api/auditors/${paying.id}/payments`, { ...payForm, amount: Number(payForm.amount), reference: payForm.reference.trim() || null, notes: payForm.notes.trim() || null });
+      const res = await api.get(`/api/auditors/${paying.id}/payments`);
+      setPayments(res.data);
+      setPayForm((f) => ({ ...f, amount: "", reference: "", notes: "" }));
+      notify("success", "Auditor payment recorded (also added to expenses).");
+    } catch (err) {
+      const d = err.response?.data?.detail; notify("error", typeof d === "string" ? d : "Could not save payment.");
+    } finally { setPaySaving(false); }
+  }
+
+  async function deletePayment(paymentId) {
+    if (!paying) return;
+    try {
+      await api.delete(`/api/auditors/${paying.id}/payments/${paymentId}`);
+      setPayments((p) => p.filter((x) => x.id !== paymentId));
+      notify("success", "Payment deleted.");
+    } catch { notify("error", "Could not delete payment."); }
+  }
+
+  const inr = (n) => `INR ${Number(n || 0).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  const fmt = (d) => d ? new Date(d + "T00:00:00").toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" }) : "—";
 
   const q = search.toLowerCase();
   const filtered = auditors.filter((a) =>
@@ -221,6 +259,9 @@ export default function Auditors() {
                       </td>
                       <td onClick={(e) => e.stopPropagation()}>
                         <div className="row-actions">
+                          <button className="icon-btn sm" title="Record payment" onClick={() => openPayments(a)}>
+                            <IndianRupee size={15} />
+                          </button>
                           <button className="icon-btn sm" title="Edit" onClick={() => openEdit(a)}>
                             <Pencil size={15} />
                           </button>
@@ -301,6 +342,53 @@ export default function Auditors() {
         <div className={`toast ${toast.type}`} role="status">
           {toast.type === "success" ? <CheckCircle2 size={18} /> : <AlertCircle size={18} />}
           {toast.message}
+        </div>
+      )}
+
+      {paying && (
+        <div className="modal-backdrop" onClick={() => setPaying(null)}>
+          <section className="modal" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-heading">
+              <div>
+                <h2>Payments to {paying.name}</h2>
+                <p>Record auditor fee payments. Saved payments are counted as expenses.</p>
+              </div>
+              <button className="icon-btn" onClick={() => setPaying(null)} title="Close"><X /></button>
+            </div>
+            <form onSubmit={savePayment}>
+              <div className="form-grid">
+                <label>Amount (INR) * <input required type="number" min="0.01" step="0.01" value={payForm.amount} onChange={(e) => setPayForm({ ...payForm, amount: e.target.value })} /></label>
+                <label>Payment date * <input required type="date" value={payForm.payment_date} onChange={(e) => setPayForm({ ...payForm, payment_date: e.target.value })} /></label>
+                <label>Method
+                  <select value={payForm.method} onChange={(e) => setPayForm({ ...payForm, method: e.target.value })}>
+                    {["Cash", "UPI", "Bank transfer", "Cheque", "Card", "Other"].map((m) => <option key={m}>{m}</option>)}
+                  </select>
+                </label>
+                <label>Reference <input value={payForm.reference} onChange={(e) => setPayForm({ ...payForm, reference: e.target.value })} placeholder="UTR / cheque / bill no." /></label>
+                <label className="full-width">Notes <textarea rows="2" value={payForm.notes} onChange={(e) => setPayForm({ ...payForm, notes: e.target.value })} /></label>
+              </div>
+              <div className="modal-actions">
+                <button type="button" className="secondary-btn" onClick={() => setPaying(null)}>Close</button>
+                <button type="submit" className="primary-btn" disabled={paySaving}>{paySaving ? "Saving..." : "Record payment"}</button>
+              </div>
+            </form>
+            <div style={{ marginTop: 16 }}>
+              <strong>Payment history</strong>
+              {payments.length === 0 ? <p className="muted">No payments recorded yet.</p> : (
+                <div className="table-wrap" style={{ marginTop: 8 }}>
+                  <table>
+                    <thead><tr><th>Date</th><th>Amount</th><th>Method</th><th>Reference</th><th></th></tr></thead>
+                    <tbody>{payments.map((p) => (
+                      <tr key={p.id}>
+                        <td>{fmt(p.payment_date)}</td><td className="money">{inr(p.amount)}</td><td>{p.method}</td><td>{p.reference || "—"}</td>
+                        <td><button className="icon-btn sm danger" title="Delete" onClick={() => deletePayment(p.id)}><Trash2 size={15} /></button></td>
+                      </tr>
+                    ))}</tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+          </section>
         </div>
       )}
 

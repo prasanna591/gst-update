@@ -342,6 +342,14 @@ tr.row-today td:first-child { box-shadow: inset 4px 0 0 #dc2626; }
 .form-grid label.checkbox-field strong { display: block; color: #0f172a; font-size: 13px; }
 .form-grid label.checkbox-field small { display: block; color: #64748b; font-size: 11.5px; font-weight: 400; }
 .settings-hint { display: inline-flex; align-items: center; gap: 6px; }
+.gd-head > div:nth-child(2) { min-width: 0; }
+.panel-heading h2 svg { vertical-align: -2px; margin-right: 4px; }
+.branding-main { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 20px; align-items: center; }
+.branding-preview { display: grid; justify-items: center; gap: 8px; padding: 16px; min-width: 128px; border: 1px solid #e5e9f2; border-radius: 12px; background: #fff; }
+.branding-preview > span, .branding-preview img { width: 72px; height: 72px; display: grid; place-items: center; border-radius: 14px; object-fit: contain; background: #e8efff; color: #2457d6; font-size: 28px; font-weight: 800; }
+.branding-preview small { color: #64748b; font-size: 11.5px; text-align: center; }
+.branding-fields { margin-top: 0; }
+.branding-actions { align-items: center; }
 .rules-body { gap: 14px; }
 .rule-grid { grid-template-columns: minmax(150px, 1.3fr) minmax(90px, .5fr) minmax(110px, .6fr) minmax(110px, .7fr) minmax(120px, .8fr) minmax(120px, 1fr) auto; align-items: end; gap: 14px; margin-top: 0; }
 .rules-body .rule-grid + .rule-grid { padding-top: 14px; border-top: 1px solid #e5e9f2; }
@@ -367,7 +375,7 @@ tr.row-today td:first-child { box-shadow: inset 4px 0 0 #dc2626; }
 .ic-blue { background: #eff6ff; color: #1d4ed8; }
 
 @media (max-width: 900px) {
-  .dash-grid, .settings-row, .template-top, .template-fields, .rule-grid { grid-template-columns: 1fr; }
+  .dash-grid, .settings-row, .template-top, .template-fields, .rule-grid, .branding-main { grid-template-columns: 1fr; }
   .workload-row { grid-template-columns: minmax(70px, 1fr) minmax(60px, 1.5fr) auto; }
 }
 .svc-check small { font-weight:400; color:#64748b; font-size:12px; }

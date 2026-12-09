@@ -9,6 +9,7 @@ import {
   CalendarDays,
   ShieldCheck,
 } from "lucide-react";
+import { useBranding } from "./brandingContext";
 import api from "./api";
 import "./Setup.css";
 
@@ -23,8 +24,30 @@ function strength(pw) {
 
 const LABELS = ["Too short", "Weak", "Fair", "Good", "Strong"];
 
+function safeGoogleAuthUrl(value) {
+  try {
+    const parsed = new URL(value);
+    if (parsed.protocol !== "https:") return "";
+    const host = parsed.hostname.toLowerCase();
+    if (
+      host === "accounts.google.com" &&
+      (parsed.pathname.startsWith("/o/oauth2/") || parsed.pathname.startsWith("/oauth2/"))
+    ) {
+      return parsed.href;
+    }
+    if (host === "oauth2.googleapis.com" && parsed.pathname.startsWith("/token")) {
+      return parsed.href;
+    }
+    return "";
+  } catch {
+    return "";
+  }
+}
+
 export default function Setup({ onDone }) {
+  const branding = useBranding();
   const [form, setForm] = useState({
+    setup_token: "",
     full_name: "",
     email: "",
     password: "",
@@ -36,9 +59,24 @@ export default function Setup({ onDone }) {
   const [recoveryKey, setRecoveryKey] = useState("");
   const [driveMsg, setDriveMsg] = useState("");
   const [driveUrl, setDriveUrl] = useState("");
+  const [setupTokenPath, setSetupTokenPath] = useState("");
+  const [isLocalSetup, setIsLocalSetup] = useState(false);
   const drivePoll = useRef(null);
 
-  useEffect(() => () => clearInterval(drivePoll.current), []);
+  useEffect(() => {
+    api.get("/api/setup/status")
+      .then((res) => {
+        if (res.data?.needs_setup) {
+          setIsLocalSetup(Boolean(res.data.local));
+          if (typeof res.data.setup_token_path === "string") setSetupTokenPath(res.data.setup_token_path);
+          if (typeof res.data.setup_token === "string" && res.data.setup_token) {
+            setForm((f) => ({ ...f, setup_token: res.data.setup_token }));
+          }
+        }
+      })
+      .catch(() => {});
+    return () => clearInterval(drivePoll.current);
+  }, []);
 
   const set = (k, v) => setForm((f) => ({ ...f, [k]: v }));
   const score = form.password ? strength(form.password) : 0;
@@ -48,8 +86,11 @@ export default function Setup({ onDone }) {
     clearInterval(drivePoll.current);
     setDriveMsg("Sign in to Google in your browser...");
     try {
-      const result = await api.post("/api/sync/setup/connect");
-      if (result.data?.url) setDriveUrl(result.data.url);
+      const result = await api.post("/api/sync/setup/connect", {
+        setup_token: form.setup_token.trim(),
+      });
+      const url = safeGoogleAuthUrl(result.data?.url);
+      if (url) setDriveUrl(url);
       let checks = 0;
       drivePoll.current = setInterval(async () => {
         checks += 1;
@@ -75,7 +116,9 @@ export default function Setup({ onDone }) {
         clearInterval(drivePoll.current);
         setDriveMsg("Loading your data...");
         try {
-          await api.post("/api/sync/setup/pull");
+          await api.post("/api/sync/setup/pull", {
+            setup_token: form.setup_token.trim(),
+          });
           window.location.reload();
         } catch (e) {
           const d = e.response?.data?.detail;
@@ -103,6 +146,7 @@ export default function Setup({ onDone }) {
 
     try {
       const res = await api.post("/api/setup/admin", {
+        setup_token: form.setup_token.trim(),
         full_name: form.full_name.trim(),
         email: form.email.trim(),
         password: form.password,
@@ -146,10 +190,10 @@ export default function Setup({ onDone }) {
 
 <aside className="setup-brand">
   <div className="setup-brand-top">
-    <div className="setup-logo">G</div>
+    <div className="setup-logo">{branding.logo ? <img src={branding.logo} alt="" /> : branding.name.charAt(0).toUpperCase()}</div>
     <div className="setup-brand-name">
-      <strong>GST Office</strong>
-      <small>Client management</small>
+      <strong>{branding.name}</strong>
+      <small>{branding.tagline}</small>
     </div>
   </div>
 
@@ -186,6 +230,22 @@ export default function Setup({ onDone }) {
             This is a one-time setup. You will use these details to sign in
             and to add your staff.
           </p>
+
+          {!isLocalSetup ? (
+            <label className="sf">
+              <span>Setup token</span>
+              <input
+                value={form.setup_token}
+                onChange={(e) => set("setup_token", e.target.value)}
+                placeholder="Enter the token shown on this laptop"
+                autoComplete="off"
+                required
+              />
+              {setupTokenPath && <small>Find the setup token in {setupTokenPath}.</small>}
+            </label>
+          ) : (
+            <p className="setup-note">First-time setup on this device. Create the admin account and save the recovery key shown next.</p>
+          )}
 
           <label className="sf">
             <span>Full name</span>
@@ -275,6 +335,7 @@ export default function Setup({ onDone }) {
           <button type="button" className="secondary-btn" style={{ width: "100%", marginTop: 10 }} onClick={restoreFromDrive}>
             Already used this app? Restore from Google Drive
           </button>
+          <p className="setup-note">Restore loads business data only. Login accounts stay local to this laptop.</p>
           {driveMsg && <p className="setup-note">{driveMsg}</p>}
           {driveUrl && (
             <p className="setup-note">

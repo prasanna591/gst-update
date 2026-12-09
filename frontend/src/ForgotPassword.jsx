@@ -1,8 +1,10 @@
 import { useState } from "react";
 import { Eye, EyeOff, Mail, KeyRound, ArrowLeft, CheckCircle2, ShieldCheck, Lock } from "lucide-react";
+import { useBranding } from "./brandingContext";
 import api from "./api";
 
 export default function ForgotPassword({ onBack }) {
+  const branding = useBranding();
   const [method, setMethod] = useState("code");      // "code" or "key"
   const [step, setStep] = useState(1);               // 1 email, 2 code + password, 3 done
   const [f, setF] = useState({ email: "", code: "", key: "", pw: "", pw2: "" });
@@ -61,8 +63,8 @@ export default function ForgotPassword({ onBack }) {
     <div className="login-page">
       <aside className="login-side">
         <div className="brand">
-          <div className="brand-icon">G</div>
-          <div><strong>GST Office</strong><small>Client management</small></div>
+          <div className="brand-icon">{branding.logo ? <img src={branding.logo} alt="" /> : branding.name.charAt(0).toUpperCase()}</div>
+          <div><strong>{branding.name}</strong><small>{branding.tagline}</small></div>
         </div>
         <div>
           <h2>Locked out? You can get back in within a minute.</h2>

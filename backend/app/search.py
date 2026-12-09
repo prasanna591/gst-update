@@ -4,6 +4,7 @@ from sqlalchemy.orm import Session
 
 from app.auth import get_current_user, get_db
 from app.models import Client, Fee, Filing
+from app.safe_like import LIKE_ESCAPE, like_pattern
 
 router = APIRouter(tags=["Search"])
 
@@ -17,18 +18,18 @@ def search(
     term = q.strip()
     if not term:
         return {"query": term, "results": []}
-    like = f"%{term}%"
+    like = like_pattern(term)
     results = []
 
     clients = (
         db.query(Client)
         .filter(or_(
-            Client.client_name.ilike(like),
-            Client.business_name.ilike(like),
-            Client.gstin.ilike(like),
-            Client.pan.ilike(like),
-            Client.phone.ilike(like),
-            Client.email.ilike(like),
+            Client.client_name.ilike(like, escape=LIKE_ESCAPE),
+            Client.business_name.ilike(like, escape=LIKE_ESCAPE),
+            Client.gstin.ilike(like, escape=LIKE_ESCAPE),
+            Client.pan.ilike(like, escape=LIKE_ESCAPE),
+            Client.phone.ilike(like, escape=LIKE_ESCAPE),
+            Client.email.ilike(like, escape=LIKE_ESCAPE),
         ))
         .order_by(Client.client_name)
         .limit(10)
@@ -52,9 +53,9 @@ def search(
         db.query(Filing, Client.client_name)
         .outerjoin(Client, Client.id == Filing.client_id)
         .filter(or_(
-            Filing.return_type.ilike(like),
-            Filing.period.ilike(like),
-            Filing.arn.ilike(like),
+            Filing.return_type.ilike(like, escape=LIKE_ESCAPE),
+            Filing.period.ilike(like, escape=LIKE_ESCAPE),
+            Filing.arn.ilike(like, escape=LIKE_ESCAPE),
         ))
         .order_by(Filing.due_date.desc())
         .limit(8)
@@ -73,8 +74,8 @@ def search(
         db.query(Fee, Client.client_name)
         .outerjoin(Client, Client.id == Fee.client_id)
         .filter(or_(
-            Fee.purpose.ilike(like),
-            Fee.reference_person.ilike(like),
+            Fee.purpose.ilike(like, escape=LIKE_ESCAPE),
+            Fee.reference_person.ilike(like, escape=LIKE_ESCAPE),
         ))
         .order_by(Fee.due_date.desc())
         .limit(8)

@@ -14,10 +14,25 @@ from sqlalchemy.engine import make_url
 
 BASE = Path(__file__).resolve().parent
 BACKUP_ROOT = BASE.parent / "backups"
-UPLOADS = BASE / "uploads"
 KEEP = 14
 
 load_dotenv(BASE / ".env")
+
+
+def data_dir() -> Path:
+    if os.name == "nt":
+        base = os.getenv("APPDATA") or str(Path.home())
+        return Path(base) / "GSTClientApp"
+    return Path.home() / ".gstclientapp"
+
+
+def uploads_dir() -> Path:
+    configured = os.getenv("DATA_DIR")
+    if configured:
+        root = Path(configured)
+    else:
+        root = data_dir()
+    return root / "uploads"
 
 
 def find_pg_dump() -> str:
@@ -60,11 +75,12 @@ def sqlite_backup(source: Path, folder: Path) -> Path:
 def zip_uploads(folder: Path) -> tuple[Path, int]:
     uploads_zip = folder / "uploads.zip"
     count = 0
+    uploads = uploads_dir()
     with zipfile.ZipFile(uploads_zip, "w", zipfile.ZIP_DEFLATED) as zf:
-        if UPLOADS.exists():
-            for file in UPLOADS.rglob("*"):
+        if uploads.exists():
+            for file in uploads.rglob("*"):
                 if file.is_file():
-                    zf.write(file, file.relative_to(UPLOADS))
+                    zf.write(file, file.relative_to(uploads))
                     count += 1
     return uploads_zip, count
 

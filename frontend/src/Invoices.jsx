@@ -80,7 +80,7 @@ export default function Invoices() {
   async function viewInvoice(invoice) {
     try {
       const r = await api.get(`/api/invoices/${invoice.id}/html`, { responseType: "text" });
-      setPreview({ invoice, html: r.data });
+      setPreview({ invoice, html: `${r.data}<script src="/preview-print.js"></script>` });
     } catch (err) {
       notify("error", await apiErrorMessage(err, "Could not open the invoice."));
     }
@@ -123,7 +123,7 @@ export default function Invoices() {
     const frame = frameRef.current;
     if (!frame?.contentWindow) return;
     frame.contentWindow.focus();
-    frame.contentWindow.print();
+    frame.contentWindow.postMessage("gst-print", "*");
   }
 
   function statusClass(status) {
@@ -278,7 +278,7 @@ export default function Invoices() {
               </div>
               <button className="icon-btn" onClick={() => setPreview(null)} aria-label="Close preview"><X /></button>
             </div>
-            <iframe ref={frameRef} srcDoc={preview.html} className="preview-frame" title="Invoice preview" />
+            <iframe ref={frameRef} srcDoc={preview.html} className="preview-frame" title="Invoice preview" sandbox="allow-scripts allow-modals" />
             <div className="modal-actions">
               <button className="secondary-btn" onClick={() => setPreview(null)}>Close</button>
               <button className="secondary-btn" disabled={!preview.invoice.email} onClick={() => emailInvoice(preview.invoice)}><Mail size={16} /> Email</button>

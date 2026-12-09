@@ -6,42 +6,54 @@ from pathlib import Path
 
 import bcrypt
 import jwt
-from dotenv import load_dotenv
 
-load_dotenv()
+from app.local_config import load_user_env, restrict_path, user_config_dir
+
+load_user_env()
+
+MAX_PASSWORD_BYTES = 72
 
 
 def _load_secret_key() -> str:
-    # Development: use SECRET_KEY from .env if present
     env_key = os.getenv("SECRET_KEY")
     if env_key and not getattr(sys, "frozen", False):
         return env_key
 
-    # Packaged app: create a random key once and keep it on this PC
-    base = os.getenv("APPDATA") or str(Path.home())
-    folder = Path(base) / "GSTClientApp"
-    folder.mkdir(parents=True, exist_ok=True)
-    key_file = folder / "secret.key"
+    key_file: Path = user_config_dir() / "secret.key"
     if key_file.exists():
+        restrict_path(key_file)
         return key_file.read_text().strip()
     key = secrets.token_hex(32)
-    key_file.write_text(key)
+    temp = key_file.with_suffix(".tmp")
+    with temp.open("w", encoding="utf-8") as handle:
+        handle.write(key)
+    os.replace(temp, key_file)
+    restrict_path(key_file)
     return key
 
 
 SECRET_KEY = _load_secret_key()
 ALGORITHM = "HS256"
 TOKEN_HOURS = 8
+DUMMY_HASH = bcrypt.hashpw(b"gst-dummy-password", bcrypt.gensalt()).decode()
+
+
+def _password_bytes(password: str) -> bytes:
+    return str(password).encode("utf-8")[:MAX_PASSWORD_BYTES]
 
 
 def hash_password(password: str) -> str:
-    if len(password.encode("utf-8")) > 72:
-        raise ValueError("Password must be at most 72 bytes long")
-    return bcrypt.hashpw(password.encode(), bcrypt.gensalt()).decode()
+    return bcrypt.hashpw(_password_bytes(password), bcrypt.gensalt()).decode()
 
 
 def verify_password(password: str, password_hash: str) -> bool:
-    return bcrypt.checkpw(password.encode(), password_hash.encode())
+    raw = _password_bytes(password)
+    stored = password_hash if isinstance(password_hash, str) and password_hash else DUMMY_HASH
+    try:
+        return bcrypt.checkpw(raw, stored.encode("utf-8"))
+    except (ValueError, TypeError):
+        bcrypt.checkpw(raw, DUMMY_HASH.encode("utf-8"))
+        return False
 
 
 def create_token(user_id: int, role: str, version: int = 0) -> str:

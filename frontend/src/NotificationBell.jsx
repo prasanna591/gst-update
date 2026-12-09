@@ -8,6 +8,18 @@ import api from "./api";
 import { useAuth } from "./authContext";
 import { isQuietTime, loadNotificationPrefs, saveNotificationPrefs } from "./notificationPrefs";
 
+function safeAppLink(link) {
+  if (
+    typeof link !== "string" ||
+    !link.startsWith("/") ||
+    link.startsWith("//") ||
+    link.startsWith("/\\")
+  ) {
+    return "/";
+  }
+  return link;
+}
+
 function alertKey(userId) {
   return `gst-notification-alerts:${userId || "shared"}`;
 }
@@ -35,7 +47,7 @@ async function sendDesktop(item, prefs, force = false) {
   const payload = {
     title: item.title || "GST Office",
     body: item.body || "",
-    link: item.link || "/",
+    link: safeAppLink(item.link),
     id: item.id,
   };
   try {
@@ -120,7 +132,7 @@ export default function NotificationBell() {
   useEffect(() => {
     if (!window.gstApi?.onNotificationClick) return undefined;
     return window.gstApi.onNotificationClick((link) => {
-      if (link) navigate(link);
+      if (link) navigate(safeAppLink(link));
     });
   }, [navigate]);
   useEffect(() => {
@@ -265,7 +277,7 @@ export default function NotificationBell() {
     markRead(item);
     setOpen(false);
     dismissPopup(item.id);
-    navigate(item.link || "/");
+    navigate(safeAppLink(item.link));
   }
 
   const kinds = [...new Set(items.map((item) => item.kind).filter(Boolean))];

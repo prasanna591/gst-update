@@ -39,6 +39,21 @@ class Auditor(Base):
     is_active = Column(Boolean, nullable=False, default=True)
 
 
+class Expense(Base):
+    __tablename__ = "expenses"
+
+    id = Column(Integer, primary_key=True, index=True)
+    category = Column(String(40), nullable=False, default="Other")
+    description = Column(String(200), nullable=False)
+    amount = Column(Numeric(12, 2), nullable=False)
+    expense_date = Column(Date, nullable=False, default=date.today)
+    method = Column(String(30), nullable=False, default="Cash")
+    auditor_id = Column(Integer, ForeignKey("auditors.id"), nullable=True, index=True)
+    reference = Column(String(100), nullable=True)
+    notes = Column(Text, nullable=True)
+    created_at = Column(DateTime, nullable=False, server_default=func.now())
+
+
 class Filing(Base):
     __tablename__ = "filings"
 

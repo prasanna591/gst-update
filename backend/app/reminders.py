@@ -1,6 +1,7 @@
 import calendar
 from datetime import date, timedelta
 from typing import Literal
+from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field, model_validator
@@ -12,10 +13,19 @@ from app.models import Client, Fee, Filing, ImportantDate, Task
 router = APIRouter(prefix="/api/reminders", tags=["Reminders"])
 WINDOW = 7
 
+FESTIVALS_BY_RELIGION = {
+    "Hindu": [("Pongal", 1, 14), ("Tamil New Year", 4, 14), ("Diwali", 10, 20), ("Ayudha Pooja", 10, 10)],
+    "Muslim": [("Eid al-Fitr", 3, 30), ("Eid al-Adha", 6, 7), ("Milad-un-Nabi", 8, 25)],
+    "Christian": [("Christmas", 12, 25), ("Easter", 4, 5), ("New Year", 1, 1)],
+    "Sikh": [("Vaisakhi", 4, 14), ("Guru Nanak Jayanti", 11, 15)],
+    "Jain": [("Mahavir Jayanti", 4, 10), ("Paryushan", 8, 25)],
+    "Buddhist": [("Buddha Purnima", 5, 12)],
+}
+
 
 class DateIn(BaseModel):
     title: str = Field(min_length=1, max_length=200)
-    kind: Literal["Registration", "Anniversary", "Deadline", "Custom"] = "Custom"
+    kind: Literal["Registration", "Anniversary", "Deadline", "Custom", "Company Start"] = "Custom"
     event_date: date
     repeat_yearly: bool = True
     repeat_frequency: Literal["None", "Every N days", "Monthly", "Yearly"] | None = None
@@ -75,28 +85,90 @@ def next_occurrence(
     return n if n >= today else on_year(today.year + 1)
 
 
+def _clean_phone(phone: str | None) -> str | None:
+    if not phone:
+        return None
+    digits = "".join(ch for ch in str(phone) if ch.isdigit() or ch == "+")
+    digits = digits.lstrip("+")
+    if not digits:
+        return None
+    if len(digits) == 10:
+        digits = "91" + digits
+    return digits
+
+
+def _wish_message(item: dict) -> str:
+    name = item.get("client_name") or "there"
+    kind = item.get("kind") or "Custom"
+    if kind == "Birthday":
+        return f"Happy Birthday, {name}! Wishing you a wonderful year ahead."
+    if kind == "Company Start":
+        title = item.get("title") or "company anniversary"
+        return f"Congratulations to {name} on {title}! Wishing continued growth and success."
+    if kind == "Festival":
+        festival = item.get("festival") or item.get("title") or "the festival"
+        return f"Warm wishes to {name} on {festival}. May it bring happiness and prosperity."
+    title = item.get("title") or "this special day"
+    return f"Best wishes to {name} on {title}."
+
+
+def _with_wish(item: dict, client: Client | None):
+    phone = _clean_phone(client.phone if client else None)
+    message = _wish_message(item)
+    item["phone"] = client.phone if client else None
+    item["religion"] = client.religion if client else None
+    item["whatsapp_url"] = f"https://wa.me/{phone}?text={quote(message)}" if phone else None
+    item["whatsapp_message"] = message
+    return item
+
+
 def date_items(db: Session, today: date):
     items = []
-    for c in db.query(Client).filter(Client.date_of_birth.isnot(None)).all():
-        n = next_occurrence(c.date_of_birth, today)
-        items.append({"key": f"b{c.id}", "id": None, "source": "birthday", "kind": "Birthday",
-                      "title": f"{c.client_name}'s birthday", "date": n,
-                      "days": (n - today).days, "client_name": c.client_name,
-                      "repeat_yearly": True, "repeat_frequency": "Yearly", "repeat_interval": None,
-                      "notes": None, "client_id": c.id, "event_date": c.date_of_birth})
-    rows = (db.query(ImportantDate, Client.client_name)
-              .outerjoin(Client, Client.id == ImportantDate.client_id).all())
-    for d, cname in rows:
+    clients = db.query(Client).all()
+    client_by_id = {c.id: c for c in clients}
+
+    for c in clients:
+        if c.date_of_birth:
+            n = next_occurrence(c.date_of_birth, today)
+            items.append(_with_wish({
+                "key": f"b{c.id}", "id": None, "source": "birthday", "kind": "Birthday",
+                "title": f"{c.client_name}'s birthday", "date": n,
+                "days": (n - today).days, "client_name": c.client_name,
+                "repeat_yearly": True, "repeat_frequency": "Yearly", "repeat_interval": None,
+                "notes": None, "client_id": c.id, "event_date": c.date_of_birth,
+            }, c))
+
+        religion = (c.religion or "").strip().lower()
+        for rel_name, festivals in FESTIVALS_BY_RELIGION.items():
+            if religion != rel_name.lower():
+                continue
+            for name, month, day in festivals:
+                event = date(today.year, month, min(day, calendar.monthrange(today.year, month)[1]))
+                n = next_occurrence(event, today, "Yearly")
+                items.append(_with_wish({
+                    "key": f"f{c.id}-{rel_name}-{name}", "id": None, "source": "festival", "kind": "Festival",
+                    "title": f"{name} wishes", "festival": name,
+                    "date": n, "days": (n - today).days, "client_name": c.client_name,
+                    "repeat_yearly": True, "repeat_frequency": "Yearly", "repeat_interval": None,
+                    "notes": f"{rel_name} festival", "client_id": c.id, "event_date": event,
+                }, c))
+
+    rows = db.query(ImportantDate).all()
+    for d in rows:
+        client = client_by_id.get(d.client_id)
+        cname = client.client_name if client else None
         frequency = d.repeat_frequency or ("Yearly" if d.repeat_yearly else "None")
         interval = d.repeat_interval or 7
         n = next_occurrence(d.event_date, today, frequency, interval)
-        items.append({"key": f"d{d.id}", "id": d.id, "source": "custom", "kind": d.kind,
-                      "title": d.title, "date": n, "days": (n - today).days,
-                      "client_name": cname, "repeat_yearly": frequency == "Yearly",
-                      "repeat_frequency": frequency,
-                      "repeat_interval": interval if frequency == "Every N days" else None,
-                      "notes": d.notes, "client_id": d.client_id, "event_date": d.event_date})
-    return sorted(items, key=lambda x: x["days"])
+        items.append(_with_wish({
+            "key": f"d{d.id}", "id": d.id, "source": "custom", "kind": d.kind,
+            "title": d.title, "date": n, "days": (n - today).days,
+            "client_name": cname, "repeat_yearly": frequency == "Yearly",
+            "repeat_frequency": frequency,
+            "repeat_interval": interval if frequency == "Every N days" else None,
+            "notes": d.notes, "client_id": d.client_id, "event_date": d.event_date,
+        }, client))
+    return sorted(items, key=lambda x: (x["days"], x.get("client_name") or "", x["title"]))
 
 
 @router.get("/dates")

@@ -4,17 +4,18 @@ from datetime import date, datetime, time as clock_time
 from decimal import Decimal
 from pathlib import Path
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, Header, HTTPException
 from fastapi.responses import HTMLResponse
 from pydantic import BaseModel
 from typing import Literal
 from sqlalchemy import Integer, create_engine, event, func, inspect, select, text
 from sqlalchemy.orm import Session
 
-from app.auth import require_admin
+from app.auth import get_optional_user, require_admin
 from app.database import SessionLocal, data_dir, engine
-from app.google_config import CLIENT_ID, CLIENT_SECRET, CONFIG_PATH, is_configured
+from app.oauth_config import client_id, client_secret, is_configured, sync_redirect_uri
 from app.models import Base, User
+from app.setup_token import require_setup_token, sync_setup_token
 
 router = APIRouter(prefix="/api/sync", tags=["Sync"], dependencies=[Depends(require_admin)])
 public_router = APIRouter(prefix="/api/sync", tags=["Sync"])
@@ -23,19 +24,31 @@ DATA = data_dir()
 UPLOADS = DATA / "uploads"
 TOKEN_FILE = DATA / "google_token.json"
 STATE_FILE = DATA / "sync_state.json"
-REDIRECT = os.getenv(
-    "GOOGLE_REDIRECT_URI",
-    "http://127.0.0.1:8077/api/sync/google/callback",
-)
 SCOPE = "openid email https://www.googleapis.com/auth/drive.appdata"
 NAME = "gst-sync.zip"
 FORMAT = "gst-client-sync"
 SNAPSHOT_VERSION = 1
+MAX_ZIP_ENTRIES = 500
+MAX_ZIP_FILE = 64 * 1024 * 1024
+MAX_ZIP_TOTAL = 256 * 1024 * 1024
+MAX_ZIP_RATIO = 60
+MAX_REMOTE_BYTES = MAX_ZIP_TOTAL + (1024 * 1024)
+IDENTITY_TABLES = {"users", "report_templates"}
+SHARED_TABLES = tuple(
+    table for table in Base.metadata.sorted_tables if table.name not in IDENTITY_TABLES
+)
+
+
+class StaleRevision(Exception):
+    pass
+
+
 PENDING: dict[str, tuple[str, float]] = {}
 OAUTH_TIMEOUT = 300
 STATE_LOCK = threading.Lock()
 SYNC_LOCK = threading.Lock()
 TOKEN_LOCK = threading.Lock()
+SYNC_STARTED = False
 
 
 # ---------- small state file ----------
@@ -43,14 +56,16 @@ def _base_state() -> dict:
     return {
         "base_rev": 0, "dirty": False, "dirty_since": 0, "changed_at": 0,
         "version": 0, "status": "idle", "error": "", "oauth_error": "",
-        "last_sync": None, "oauth_url": "",
+        "last_sync": None,
     }
 
 
 def _read_unlocked() -> dict:
     state = _base_state()
     try:
-        state.update(json.loads(STATE_FILE.read_text()))
+        saved = json.loads(STATE_FILE.read_text())
+        if isinstance(saved, dict):
+            state.update({key: value for key, value in saved.items() if key in state})
     except Exception:
         pass
     return state
@@ -94,7 +109,11 @@ def mark_dirty():
 # in the packaged app), so automatic sync is not limited to the desktop build.
 @event.listens_for(Session, "before_commit")
 def _before(session):
-    if session.new or session.dirty or session.deleted:
+    objects = list(session.new) + list(session.dirty) + list(session.deleted)
+    if any(
+        hasattr(obj, "__table__") and obj.__table__.name not in IDENTITY_TABLES
+        for obj in objects
+    ):
         session.info["changed"] = True
 
 
@@ -105,23 +124,39 @@ def _after(session):
 
 
 # ---------- Google HTTP (standard library only) ----------
-def _call(url, token=None, data=None, headers=None, method=None, raw=False):
+def _call(url, token=None, data=None, headers=None, method=None, raw=False, with_headers=False, max_bytes=None):
     req = urllib.request.Request(url, data=data, method=method, headers=headers or {})
     if token:
         req.add_header("Authorization", f"Bearer {token}")
     try:
         with urllib.request.urlopen(req, timeout=30) as r:
-            body = r.read()
+            limit = max_bytes if max_bytes is not None else (1024 * 1024)
+            if not raw:
+                body = r.read(limit + 1)
+                if len(body) > limit:
+                    raise RuntimeError("Google response was too large")
+            else:
+                chunks = bytearray()
+                while True:
+                    chunk = r.read(64 * 1024)
+                    if not chunk:
+                        break
+                    chunks.extend(chunk)
+                    if max_bytes is not None and len(chunks) > max_bytes:
+                        raise RuntimeError("The saved data is too large")
+                body = bytes(chunks)
+            response_headers = {key.lower(): value for key, value in r.headers.items()}
     except urllib.error.HTTPError as e:
         detail = e.read().decode(errors="replace").strip()
         if len(detail) > 300:
             detail = detail[:300]
         raise RuntimeError(f"Google error {e.code}: {detail}" if detail else f"Google error {e.code}")
+    except RuntimeError:
+        raise
     except Exception:
         raise ConnectionError("offline")
-    if raw:
-        return body
-    return json.loads(body) if body else {}
+    result = body if raw else (json.loads(body) if body else {})
+    return (result, response_headers) if with_headers else result
 
 
 def _form(url, fields):
@@ -144,7 +179,7 @@ def _access_token() -> str:
         return t["access_token"]
     try:
         r = _form("https://oauth2.googleapis.com/token", {
-            "client_id": CLIENT_ID, "client_secret": CLIENT_SECRET,
+            "client_id": client_id(), "client_secret": client_secret(),
             "refresh_token": t["refresh_token"], "grant_type": "refresh_token"})
     except RuntimeError as exc:
         if "invalid_grant" in str(exc):
@@ -201,7 +236,7 @@ def _read_tables() -> dict:
     inspector = inspect(engine)
     existing_tables = set(inspector.get_table_names())
     with engine.connect() as conn:
-        for table in Base.metadata.sorted_tables:
+        for table in SHARED_TABLES:
             if table.name not in existing_tables:
                 tables[table.name] = []
                 continue
@@ -210,9 +245,12 @@ def _read_tables() -> dict:
             if not columns:
                 tables[table.name] = []
                 continue
-            tables[table.name] = [
-                dict(row) for row in conn.execute(select(*columns)).mappings().all()
-            ]
+            rows = [dict(row) for row in conn.execute(select(*columns)).mappings().all()]
+            if table.name == "documents":
+                for row in rows:
+                    if "uploaded_by" in row:
+                        row["uploaded_by"] = None
+            tables[table.name] = rows
     return tables
 
 
@@ -222,7 +260,7 @@ def _write_sqlite(path: Path, tables: dict):
     try:
         Base.metadata.create_all(bind=legacy)
         with legacy.begin() as conn:
-            for table in Base.metadata.sorted_tables:
+            for table in SHARED_TABLES:
                 rows = tables.get(table.name) or []
                 if rows:
                     conn.execute(table.insert(), rows)
@@ -261,7 +299,7 @@ def _reset_sequences(conn):
     """Move PostgreSQL id sequences past the ids we just inserted."""
     if engine.dialect.name != "postgresql":
         return
-    for table in Base.metadata.sorted_tables:
+    for table in SHARED_TABLES:
         pk = list(table.primary_key.columns)
         if len(pk) != 1 or not isinstance(pk[0].type, Integer):
             continue
@@ -280,39 +318,18 @@ def _reset_sequences(conn):
             )
 
 
-def _preserve_local_credentials(raw: dict) -> dict:
-    rows = raw.get("users")
-    if not rows:
-        return raw
-    db = SessionLocal()
-    try:
-        local = {user.email: user for user in db.query(User).all()}
-    finally:
-        db.close()
-
-    preserved = []
-    for row in rows:
-        row = dict(row)
-        current = local.get(row.get("email"))
-        if current:
-            row["password_hash"] = current.password_hash
-            row["token_version"] = int(current.token_version or 0)
-        row["token_version"] = int(row.get("token_version") or 0) + 1
-        preserved.append(row)
-    raw["users"] = preserved
-    return raw
-
-
 def _restore_tables(raw: dict):
-    raw = _preserve_local_credentials(raw)
-    meta = Base.metadata
     with engine.begin() as conn:
-        for table in reversed(meta.sorted_tables):
+        for table in reversed(SHARED_TABLES):
             conn.execute(table.delete())
-        for table in meta.sorted_tables:
+        for table in SHARED_TABLES:
             rows = raw.get(table.name) or []
             allowed = {column.name for column in table.columns}
             clean = [{key: value for key, value in row.items() if key in allowed} for row in rows]
+            if table.name == "documents":
+                for row in clean:
+                    if "uploaded_by" in row:
+                        row["uploaded_by"] = None
             if clean:
                 keys = set().union(*(row.keys() for row in clean))
                 clean = [{key: row.get(key) for key in keys} for row in clean]
@@ -324,7 +341,7 @@ def _restore_portable(data: dict):
     if not isinstance(data, dict) or data.get("format") != FORMAT:
         raise RuntimeError("The saved data was made by a different version of the app")
     tables = data.get("tables")
-    if not isinstance(tables, dict) or "users" not in tables:
+    if not isinstance(tables, dict) or "clients" not in tables:
         raise RuntimeError("The saved data is not valid")
 
     raw = {
@@ -334,18 +351,52 @@ def _restore_portable(data: dict):
     _restore_tables(raw)
 
 
+def _validate_archive(z: zipfile.ZipFile) -> None:
+    infos = z.infolist()
+    if len(infos) > MAX_ZIP_ENTRIES:
+        raise RuntimeError("The saved data contains too many files")
+    total = 0
+    for info in infos:
+        name = info.filename
+        if (
+            not name
+            or name.startswith("/")
+            or "\\" in name
+            or ":" in name
+            or any(part == ".." for part in name.split("/"))
+        ):
+            raise RuntimeError("The saved data contains an unsafe file name")
+        if not (name in {"data.json", "gst_client.db"} or name.startswith("uploads/")):
+            raise RuntimeError("The saved data contains an unexpected file")
+        if info.file_size > MAX_ZIP_FILE:
+            raise RuntimeError("The saved data contains a file that is too large")
+        if info.compress_size and info.file_size / info.compress_size > MAX_ZIP_RATIO:
+            raise RuntimeError("The saved data has an unsafe compression ratio")
+        total += info.file_size
+        if total > MAX_ZIP_TOTAL:
+            raise RuntimeError("The saved data is too large")
+
+
+def _read_entry(z: zipfile.ZipFile, name: str) -> bytes:
+    with z.open(name) as handle:
+        data = handle.read(MAX_ZIP_FILE + 1)
+    if len(data) > MAX_ZIP_FILE:
+        raise RuntimeError("The saved data contains a file that is too large")
+    return data
+
+
 def _restore_legacy(z: zipfile.ZipFile, tmp: Path):
     newdb = tmp / "legacy.db"
-    newdb.write_bytes(z.read("gst_client.db"))
+    newdb.write_bytes(_read_entry(z, "gst_client.db"))
     source = create_engine("sqlite:///" + newdb.as_posix())
     try:
         inspector = inspect(source)
         existing = set(inspector.get_table_names())
-        if "users" not in existing:
+        if "clients" not in existing:
             raise RuntimeError("The saved data is not valid")
         raw = {}
         with source.connect() as conn:
-            for table in Base.metadata.sorted_tables:
+            for table in SHARED_TABLES:
                 if table.name not in existing:
                     raw[table.name] = []
                     continue
@@ -371,7 +422,8 @@ def _extract_uploads(z: zipfile.ZipFile):
             target = (UPLOADS / name[len("uploads/"):]).resolve()
             if root in target.parents:
                 target.parent.mkdir(parents=True, exist_ok=True)
-                target.write_bytes(z.read(name))
+                with target.open("wb") as handle:
+                    handle.write(_read_entry(z, name))
 
 
 def _backup_before_restore():
@@ -387,8 +439,9 @@ def _restore_backup():
     if not backup.exists():
         return
     with zipfile.ZipFile(backup) as z:
+        _validate_archive(z)
         if "data.json" in z.namelist():
-            _restore_portable(json.loads(z.read("data.json")))
+            _restore_portable(json.loads(_read_entry(z, "data.json")))
 
 
 def _apply(raw: bytes):
@@ -398,9 +451,10 @@ def _apply(raw: bytes):
             p = Path(d) / "in.zip"
             p.write_bytes(raw)
             with zipfile.ZipFile(p) as z:
+                _validate_archive(z)
                 names = z.namelist()
                 if "data.json" in names:
-                    _restore_portable(json.loads(z.read("data.json")))
+                    _restore_portable(json.loads(_read_entry(z, "data.json")))
                 elif "gst_client.db" in names:
                     _restore_legacy(z, Path(d))
                 else:
@@ -417,7 +471,13 @@ def _remote(token):
     r = _call("https://www.googleapis.com/drive/v3/files?spaces=appDataFolder&q=" + q +
               "&fields=files(id,appProperties,modifiedTime)", token=token)
     files = r.get("files") or []
-    return max(files, key=lambda f: f.get("modifiedTime") or "") if files else None
+    if not files:
+        return None
+    chosen = max(files, key=lambda f: f.get("modifiedTime") or "")
+    _, headers = _call(f"https://www.googleapis.com/drive/v3/files/{chosen['id']}?fields=id",
+                       token=token, with_headers=True)
+    chosen["etag"] = headers.get("etag")
+    return chosen
 
 
 def _rev(f) -> int:
@@ -439,22 +499,42 @@ def _push(token, remote, rev):
                + z.read_bytes() + f"\r\n--{b}--".encode()
         h = {"Content-Type": f"multipart/related; boundary={b}"}
         base = "https://www.googleapis.com/upload/drive/v3/files"
-        if remote:
-            _call(f"{base}/{remote['id']}?uploadType=multipart", token=token, data=body, headers=h, method="PATCH")
-        else:
-            _call(f"{base}?uploadType=multipart", token=token, data=body, headers=h)
+        try:
+            if remote:
+                current = _remote(token)
+                if not current or current.get("id") != remote.get("id") or _rev(current) != _rev(remote):
+                    raise StaleRevision()
+                update_headers = {**h, "If-Match": current.get("etag") or remote.get("etag") or "*"}
+                _call(f"{base}/{remote['id']}?uploadType=multipart", token=token, data=body, headers=update_headers, method="PATCH")
+            else:
+                _call(f"{base}?uploadType=multipart", token=token, data=body, headers=h)
+        except RuntimeError as exc:
+            if "Google error 412" in str(exc):
+                raise StaleRevision() from exc
+            raise
 
 
-def _pull(token, remote):
-    raw = _call(f"https://www.googleapis.com/drive/v3/files/{remote['id']}?alt=media", token=token, raw=True)
+def _pull(token, remote, started=None):
+    raw = _call(
+        f"https://www.googleapis.com/drive/v3/files/{remote['id']}?alt=media",
+        token=token,
+        raw=True,
+        max_bytes=MAX_REMOTE_BYTES,
+    )
     _apply(raw)
-    _save(base_rev=_rev(remote), dirty=False, dirty_since=0, version=_state()["version"] + 1)
+    changed_during_pull = started is not None and _state()["changed_at"] != started
+    _save(
+        base_rev=_rev(remote),
+        dirty=changed_during_pull,
+        dirty_since=time.time() if changed_during_pull else 0,
+        version=_state()["version"] + 1,
+    )
 
 
 def sync_now(force=None, manual=False):
     """force: None, 'drive' (take Drive data) or 'local' (overwrite Drive)."""
     if not _tokens().get("refresh_token"):
-        return public_state()
+        return public_state(include_internal=True)
     with SYNC_LOCK:
         try:
             token = _access_token()
@@ -465,22 +545,30 @@ def sync_now(force=None, manual=False):
             if force == "drive":
                 if not remote:
                     raise RuntimeError("No saved data was found in this Google account")
-                _pull(token, remote)
+                _pull(token, remote, started)
             elif force == "local":
-                _push(token, remote, rrev + 1)
+                try:
+                    _push(token, remote, rrev + 1)
+                except StaleRevision:
+                    _save(status="conflict", error="")
+                    return public_state(include_internal=True)
                 _save(base_rev=rrev + 1, dirty=False, dirty_since=0)
             elif rrev > s["base_rev"]:
                 if s["dirty"]:
                     _save(status="conflict", error="")
-                    return public_state()
-                _pull(token, remote)
+                    return public_state(include_internal=True)
+                _pull(token, remote, started)
             elif s["dirty"] or not remote:
                 dirty_since = s.get("dirty_since") or s["changed_at"]
                 quiet = time.time() - s["changed_at"]
                 waiting = time.time() - dirty_since
                 if not manual and quiet < 8 and waiting < 60:
-                    return public_state()
-                _push(token, remote, rrev + 1)
+                    return public_state(include_internal=True)
+                try:
+                    _push(token, remote, rrev + 1)
+                except StaleRevision:
+                    _save(status="conflict", error="")
+                    return public_state(include_internal=True)
                 if _state()["changed_at"] == started:
                     _save(base_rev=rrev + 1, dirty=False, dirty_since=0)
                 else:
@@ -490,7 +578,7 @@ def sync_now(force=None, manual=False):
             _save(status="offline", error="")
         except Exception as exc:
             _save(status="error", error=str(exc))
-        return public_state()
+        return public_state(include_internal=True)
 
 
 def _loop():
@@ -503,31 +591,38 @@ def _loop():
 
 
 def start_sync():
+    global SYNC_STARTED
+    with STATE_LOCK:
+        if SYNC_STARTED:
+            return
+        SYNC_STARTED = True
     threading.Thread(target=_loop, daemon=True).start()
 
 
 # ---------- status ----------
-def public_state() -> dict:
+def public_state(*, authenticated: bool = False, include_internal: bool = False) -> dict:
     s, t = _state(), _tokens()
     connected = bool(t.get("refresh_token"))
-    return {
+    result = {
         "supported": True,
         "configured": is_configured(),
-        "config_path": str(CONFIG_PATH) if CONFIG_PATH else None,
         "connected": connected,
-        "email": t.get("email"),
         "status": s["status"] if connected else "off",
         "pending": bool(s["dirty"]),
-        "last_sync": s["last_sync"],
         "version": s["version"],
-        "error": s.get("oauth_error") or s["error"],
-        "auth_url": s.get("oauth_url", ""),
+        "needs_setup": _user_count() == 0,
     }
+    if authenticated and connected and t.get("email"):
+        result["email"] = t["email"]
+    if include_internal:
+        result["error"] = s.get("oauth_error") or s["error"]
+        result["last_sync"] = s["last_sync"]
+    return result
 
 
 @public_router.get("/status")
-def status():
-    return public_state()
+def status(user=Depends(get_optional_user)):
+    return public_state(authenticated=bool(user))
 
 
 # ---------- Google sign-in ----------
@@ -540,16 +635,16 @@ def _cleanup_pending():
 
 def _start_oauth() -> str:
     if not is_configured():
-        raise HTTPException(500, "Google is not configured in this build")
+        raise HTTPException(500, "Google is not configured. Add the OAuth credentials in Settings.")
     _cleanup_pending()
     verifier, state = secrets.token_urlsafe(64), secrets.token_urlsafe(16)
     PENDING[state] = (verifier, time.time())
     challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b"=").decode()
     url = "https://accounts.google.com/o/oauth2/v2/auth?" + urllib.parse.urlencode({
-        "client_id": CLIENT_ID, "redirect_uri": REDIRECT, "response_type": "code", "scope": SCOPE,
+        "client_id": client_id(), "redirect_uri": sync_redirect_uri(), "response_type": "code", "scope": SCOPE,
         "state": state, "code_challenge": challenge, "code_challenge_method": "S256",
         "access_type": "offline", "prompt": "consent"})
-    _save(oauth_url=url, oauth_error="", status="waiting")
+    _save(oauth_error="", status="waiting")
     webbrowser.open(url)
     return url
 
@@ -564,32 +659,33 @@ def _callback_page(title: str, message: str) -> str:
 @public_router.get("/google/callback", response_class=HTMLResponse)
 def callback(code: str = "", state: str = "", error: str = ""):
     if error:
-        message = f"Google sign-in was rejected: {error}"
-        _save(oauth_error=message, status="error", oauth_url="")
+        message = "Google sign-in was rejected. Please try again."
+        _save(oauth_error=message, status="error")
         return HTMLResponse(_callback_page("Connection failed", message), 400)
 
     pending = PENDING.pop(state, None)
     if not code or not pending:
         message = "The sign-in request expired or was already used. Try again in the app."
-        _save(oauth_error=message, status="error", oauth_url="")
+        _save(oauth_error=message, status="error")
         return HTMLResponse(_callback_page("Connection failed", message), 400)
 
     verifier, created = pending
     if time.time() - created > OAUTH_TIMEOUT:
         message = "The sign-in request expired. Try again in the app."
-        _save(oauth_error=message, status="error", oauth_url="")
+        _save(oauth_error=message, status="error")
         return HTMLResponse(_callback_page("Connection failed", message), 400)
 
     try:
         r = _form("https://oauth2.googleapis.com/token", {
-            "client_id": CLIENT_ID, "client_secret": CLIENT_SECRET, "code": code,
-            "code_verifier": verifier, "grant_type": "authorization_code", "redirect_uri": REDIRECT})
+            "client_id": client_id(), "client_secret": client_secret(), "code": code,
+            "code_verifier": verifier, "grant_type": "authorization_code",
+            "redirect_uri": sync_redirect_uri()})
         if not r.get("access_token"):
             raise RuntimeError("Google did not return an access token")
         info = _call("https://openidconnect.googleapis.com/v1/userinfo", token=r["access_token"])
-    except Exception as exc:
-        message = f"Could not finish Google sign-in: {exc}"
-        _save(oauth_error=message, status="error", oauth_url="")
+    except Exception:
+        message = "Could not finish Google sign-in. Please try again."
+        _save(oauth_error=message, status="error")
         return HTMLResponse(_callback_page("Connection failed", message), 502)
 
     previous = _tokens()
@@ -601,12 +697,12 @@ def callback(code: str = "", state: str = "", error: str = ""):
     }
     if not token["refresh_token"]:
         message = "Google did not allow offline access. Disconnect any previous grant and try again."
-        _save(oauth_error=message, status="error", oauth_url="")
+        _save(oauth_error=message, status="error")
         return HTMLResponse(_callback_page("Connection failed", message), 400)
 
     with TOKEN_LOCK:
         TOKEN_FILE.write_text(json.dumps(token))
-    _save(status="connected", error="", oauth_error="", oauth_url="")
+    _save(status="connected", error="", oauth_error="")
     if _state()["base_rev"] == 0:
         mark_dirty()
     return HTMLResponse(_callback_page(
@@ -622,19 +718,42 @@ def _user_count() -> int:
         db.close()
 
 
-# First-run setup on a new laptop (no login exists yet)
+class SetupRequest(BaseModel):
+    setup_token: str | None = None
+
+
+def _setup_token(value: str | None, header: str | None) -> str | None:
+    return value or header
+
+
 @public_router.post("/setup/connect")
-def setup_connect():
+def setup_connect(
+    payload: SetupRequest | None = None,
+    x_setup_token: str | None = Header(default=None, alias="X-Setup-Token"),
+):
     if _user_count() > 0:
         raise HTTPException(403, "Already set up")
-    url = _start_oauth()
-    return {"status": "waiting", "url": url}
+    sync_setup_token(True)
+    require_setup_token(_setup_token(
+        payload.setup_token if payload else None,
+        x_setup_token,
+    ))
+    _start_oauth()
+    return {"status": "waiting"}
 
 
 @public_router.post("/setup/pull")
-def setup_pull():
+def setup_pull(
+    payload: SetupRequest | None = None,
+    x_setup_token: str | None = Header(default=None, alias="X-Setup-Token"),
+):
     if _user_count() > 0:
         raise HTTPException(403, "Already set up")
+    sync_setup_token(True)
+    require_setup_token(_setup_token(
+        payload.setup_token if payload else None,
+        x_setup_token,
+    ))
     s = sync_now(force="drive", manual=True)
     if s["status"] == "error":
         raise HTTPException(400, s["error"])
@@ -657,7 +776,7 @@ def connect():
 @router.post("/disconnect")
 def disconnect():
     TOKEN_FILE.unlink(missing_ok=True)
-    _save(base_rev=0, dirty=False, status="idle", error="", oauth_error="", oauth_url="")
+    _save(base_rev=0, dirty=False, status="idle", error="", oauth_error="")
     return public_state()
 
 

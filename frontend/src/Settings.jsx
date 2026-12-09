@@ -1,9 +1,30 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Eye, EyeOff, CheckCircle2, AlertCircle, Cloud, CloudOff, CloudUpload, RefreshCw, ShieldCheck, FileText, Save, Trash2, Star, BellRing, Monitor, Volume2, RotateCcw, Send } from "lucide-react";
+import { Eye, EyeOff, CheckCircle2, AlertCircle, Cloud, CloudOff, CloudUpload, RefreshCw, ShieldCheck, FileText, Save, Trash2, Star, BellRing, Monitor, Volume2, RotateCcw, Send, Building2, ImagePlus } from "lucide-react";
 import api from "./api";
 import { useAuth } from "./authContext";
+import { useBranding } from "./brandingContext";
 import { useConfirm } from "./confirmContext";
 import { loadNotificationPrefs, resetNotificationPrefs, saveNotificationPrefs } from "./notificationPrefs";
+
+function safeGoogleAuthUrl(value) {
+  try {
+    const parsed = new URL(value);
+    if (parsed.protocol !== "https:") return "";
+    const host = parsed.hostname.toLowerCase();
+    if (
+      host === "accounts.google.com" &&
+      (parsed.pathname.startsWith("/o/oauth2/") || parsed.pathname.startsWith("/oauth2/"))
+    ) {
+      return parsed.href;
+    }
+    if (host === "oauth2.googleapis.com" && parsed.pathname.startsWith("/token")) {
+      return parsed.href;
+    }
+    return "";
+  } catch {
+    return "";
+  }
+}
 
 export default function SettingsPage() {
   const { user, logout } = useAuth();
@@ -138,6 +159,8 @@ export default function SettingsPage() {
         <>
           <div className="settings-section-label">Administrator</div>
           <section className="settings-stack">
+            <BrandingSection notify={notify} />
+            <OAuthConfigSection notify={notify} />
             <DriveSection notify={notify} />
             <InvoiceTemplateSection notify={notify} />
             <NotificationRulesSection notify={notify} />
@@ -268,6 +291,216 @@ function AlertPreferencesSection({ notify, userId }) {
   );
 }
 
+function BrandingSection({ notify }) {
+  const branding = useBranding();
+  const fileRef = useRef(null);
+  const [name, setName] = useState(branding.name);
+  const [tagline, setTagline] = useState(branding.tagline);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    setName(branding.name);
+    setTagline(branding.tagline);
+  }, [branding.name, branding.tagline]);
+
+  async function saveProfile() {
+    if (!name.trim()) {
+      notify("error", "Enter a business or app name first.");
+      return;
+    }
+    setBusy(true);
+    try {
+      await branding.update({ name: name.trim(), tagline: tagline.trim() });
+      notify("success", "Business profile saved.");
+    } catch (e) {
+      const detail = e.response?.data?.detail;
+      notify("error", typeof detail === "string" ? detail : "Could not save the business profile.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function uploadLogo(event) {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file) return;
+    setBusy(true);
+    try {
+      await branding.uploadLogo(file);
+      notify("success", "Logo uploaded and applied everywhere.");
+    } catch (e) {
+      const detail = e.response?.data?.detail;
+      notify("error", typeof detail === "string" ? detail : "Could not upload that logo.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function removeLogo() {
+    setBusy(true);
+    try {
+      await branding.removeLogo();
+      notify("success", "Logo removed.");
+    } catch {
+      notify("error", "Could not remove the logo.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section className="panel gd branding-section">
+      <div className="gd-head">
+        <div className="gd-logo"><Building2 size={22} /></div>
+        <div>
+          <h2>Business profile and logo</h2>
+          <p>One profile for invoices, bills, reports and the app.</p>
+        </div>
+      </div>
+      <div className="gd-body">
+        <div className="branding-main">
+          <div className="branding-preview">
+            {branding.logo ? <img src={branding.logo} alt="Business logo" /> : <span>{branding.name.charAt(0).toUpperCase()}</span>}
+            <small>App and report logo</small>
+          </div>
+          <div className="branding-fields form-grid">
+            <label>
+              Business / app name
+              <input value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. GST Office" />
+            </label>
+            <label>
+              Tagline
+              <input value={tagline} onChange={(e) => setTagline(e.target.value)} placeholder="e.g. Client management system" />
+            </label>
+          </div>
+        </div>
+        <div className="gd-actions branding-actions">
+          <button className="primary-btn" onClick={saveProfile} disabled={busy}><Save size={15} /> Save profile</button>
+          <button className="secondary-btn" onClick={() => fileRef.current?.click()} disabled={busy}><ImagePlus size={15} /> Upload logo</button>
+          {branding.logo && <button className="secondary-btn danger" onClick={removeLogo} disabled={busy}><Trash2 size={15} /> Remove logo</button>}
+          <input ref={fileRef} type="file" accept="image/png,image/jpeg,image/webp,image/gif" hidden onChange={uploadLogo} />
+        </div>
+        <p className="settings-hint">PNG, JPG, GIF or WebP up to 2 MB. The same logo is used on invoices, bills, reports and in the app.</p>
+      </div>
+    </section>
+  );
+}
+
+function OAuthConfigSection({ notify }) {
+  const askConfirm = useConfirm();
+  const [config, setConfig] = useState(null);
+  const [clientId, setClientId] = useState("");
+  const [clientSecret, setClientSecret] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  const load = useCallback(async () => {
+    try {
+      const r = await api.get("/api/oauth/google/config");
+      setConfig(r.data);
+    } catch {
+      notify("error", "Could not load Google sign-in setup.");
+    }
+  }, [notify]);
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  async function save(event) {
+    event.preventDefault();
+    setBusy(true);
+    try {
+      const r = await api.put("/api/oauth/google/config", {
+        client_id: clientId.trim(),
+        client_secret: clientSecret.trim(),
+      });
+      setConfig(r.data);
+      setClientId("");
+      setClientSecret("");
+      window.dispatchEvent(new Event("gst:oauth-changed"));
+      notify("success", "Google sign-in credentials saved.");
+    } catch (e) {
+      const detail = e.response?.data?.detail;
+      notify("error", typeof detail === "string" ? detail : "Could not save the credentials.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function clear() {
+    const ok = await askConfirm({
+      title: "Remove Google credentials?",
+      message: "Google sign-in and Google Drive backup will be disabled until new credentials are saved.",
+      confirmLabel: "Remove",
+    });
+    if (!ok) return;
+    setBusy(true);
+    try {
+      const r = await api.put("/api/oauth/google/config", { client_id: "", client_secret: "" });
+      setConfig(r.data);
+      setClientId("");
+      setClientSecret("");
+      window.dispatchEvent(new Event("gst:oauth-changed"));
+      notify("success", "Google credentials removed.");
+    } catch {
+      notify("error", "Could not remove the credentials.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section className="panel gd">
+      <div className="gd-head">
+        <div className="gd-logo"><ShieldCheck size={22} /></div>
+        <div>
+          <h2>Google sign-in setup</h2>
+          <p>Configure the OAuth client used by this installed app.</p>
+        </div>
+      </div>
+      <div className="gd-body">
+        <div className={`gd-status ${config?.configured ? "ok" : ""}`}>
+          <div className="ico"><ShieldCheck size={20} /></div>
+          <div className="txt">
+            <strong>{config?.configured ? "Google sign-in is ready" : "Google sign-in is not configured"}</strong>
+            <span>{config?.configured ? `Client ID ending in ${config.client_id_hint}` : "Save a Google OAuth client ID and secret to enable it."}</span>
+          </div>
+        </div>
+
+        <ol className="gd-steps">
+          <li><b>1</b><span>Create a <strong>Desktop app</strong> OAuth client in Google Cloud Console.</span></li>
+          <li><b>2</b><span>Add both redirect URIs below to that OAuth client.</span></li>
+          <li><b>3</b><span>Paste the client ID and secret here. They are stored in this user's private app data.</span></li>
+        </ol>
+
+        <div className="gd-grid">
+          <div className="gd-cell"><small>Sign-in redirect URI</small><b>{config?.auth_redirect_uri || "Loading..."}</b></div>
+          <div className="gd-cell"><small>Backup redirect URI</small><b>{config?.sync_redirect_uri || "Loading..."}</b></div>
+        </div>
+
+        <form className="settings-stack" onSubmit={save}>
+          <label>
+            Google client ID
+            <input value={clientId} onChange={(e) => setClientId(e.target.value)} placeholder="Paste client ID" autoComplete="off" />
+          </label>
+          <label>
+            Google client secret
+            <input type="password" value={clientSecret} onChange={(e) => setClientSecret(e.target.value)} placeholder="Paste client secret" autoComplete="off" />
+          </label>
+          <div className="gd-actions">
+            <button className="primary-btn" type="submit" disabled={busy || !clientId.trim() || !clientSecret.trim()}>
+              <Save size={15} /> {busy ? "Saving..." : "Save credentials"}
+            </button>
+            <button className="secondary-btn danger" type="button" onClick={clear} disabled={busy || !config?.configured}>
+              Remove
+            </button>
+          </div>
+        </form>
+      </div>
+    </section>
+  );
+}
+
 function DriveSection({ notify }) {
   const askConfirm = useConfirm();
   const [st, setSt] = useState(null);
@@ -291,9 +524,11 @@ function DriveSection({ notify }) {
 
   useEffect(() => {
     const timer = setTimeout(load, 0);
+    window.addEventListener("gst:oauth-changed", load);
     return () => {
       clearTimeout(timer);
       clearInterval(poll.current);
+      window.removeEventListener("gst:oauth-changed", load);
     };
   }, []);
 
@@ -330,7 +565,7 @@ function DriveSection({ notify }) {
   function connect() {
     act(async () => {
       const result = await api.post("/api/sync/connect");
-      if (result.data?.url) setAuthUrl(result.data.url);
+      if (result.data?.url) setAuthUrl(safeGoogleAuthUrl(result.data.url));
       return result;
     }, "Finish the sign-in in your browser, then come back.");
     clearInterval(poll.current);
@@ -410,7 +645,7 @@ function DriveSection({ notify }) {
   const sub = st.error ? st.error
     : !st.connected ? (st.configured
       ? "Connect your Google account to turn on automatic backup."
-      : `Google Drive backup is not configured. Add GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET to ${st.config_path || "the .env next to the app"}, then restart.`)
+      : "Google Drive backup is not configured. Save your Google OAuth credentials in Google sign-in setup above.")
     : st.email;
   const Icon = !st.connected ? CloudOff : state === "wait" ? CloudUpload : Cloud;
 
@@ -470,7 +705,7 @@ function DriveSection({ notify }) {
 
       <div className="gd-foot">
         <ShieldCheck size={16} />
-        Only this app can see its backup. Your other Google Drive files are never accessed.
+        Only this app can see its backup. Your other Google Drive files are never accessed. Login accounts and passwords stay on this laptop and are never synced.
       </div>
     </div>
   );
@@ -616,7 +851,7 @@ function InvoiceTemplateSection({ notify }) {
       const result = await api.post("/api/invoices/templates/preview", config || {}, {
         responseType: "text",
       });
-      setPreviewHtml(typeof result.data === "string" ? result.data : "");
+      setPreviewHtml(typeof result.data === "string" ? `${result.data}<script src="/preview-print.js"></script>` : "");
     } catch (e) {
       const detail = e.response?.data?.detail;
       notify("error", typeof detail === "string" ? detail : "Could not build the preview.");
@@ -745,7 +980,7 @@ function InvoiceTemplateSection({ notify }) {
         {previewHtml && (
           <div className="template-preview">
             <h3>Live preview</h3>
-            <iframe title="Invoice preview" srcDoc={previewHtml} className="preview-frame" />
+            <iframe title="Invoice preview" srcDoc={previewHtml} className="preview-frame" sandbox="allow-scripts allow-modals" />
           </div>
         )}
       </div>

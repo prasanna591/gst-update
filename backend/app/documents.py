@@ -2,6 +2,7 @@
 import os
 import sys
 import uuid
+import zipfile
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
@@ -40,6 +41,40 @@ CATEGORIES = {
     "GST Return", "Invoice", "Registration",
     "Notice", "Bank Statement", "Other",
 }
+OLE_SIGNATURE = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"
+
+
+def _sniff_type(path: Path, ext: str, sample: bytes) -> str | None:
+    if sample.startswith(b"%PDF-"):
+        return "application/pdf" if ext == ".pdf" else None
+    if sample.startswith(b"\xff\xd8\xff"):
+        return "image/jpeg" if ext in {".jpg", ".jpeg"} else None
+    if sample.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "image/png" if ext == ".png" else None
+    if sample.startswith(OLE_SIGNATURE):
+        return "application/octet-stream" if ext in {".doc", ".xls"} else None
+    if sample.startswith(b"PK\x03\x04") and ext in {".docx", ".xlsx"}:
+        try:
+            with zipfile.ZipFile(path) as archive:
+                names = set(archive.namelist())
+                if "[Content_Types].xml" not in names:
+                    return None
+                if ext == ".docx" and "word/document.xml" in names:
+                    return "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+                if ext == ".xlsx" and "xl/workbook.xml" in names:
+                    return "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        except (OSError, zipfile.BadZipFile):
+            return None
+        return None
+    if ext == ".csv":
+        try:
+            text = sample.decode("utf-8-sig")
+        except UnicodeDecodeError:
+            return None
+        if "\x00" in text or any(ord(ch) < 32 and ch not in "\t\r\n" for ch in text):
+            return None
+        return "text/csv"
+    return None
 
 
 @router.get("/", response_model=list[DocumentResponse])
@@ -122,6 +157,11 @@ def upload_document(
         if size == 0:
             raise HTTPException(status_code=422, detail="The file is empty")
 
+        with path.open("rb") as handle:
+            detected = _sniff_type(path, ext, handle.read(4096))
+        if not detected:
+            raise HTTPException(status_code=422, detail="The file content does not match its type")
+
     except HTTPException:
         path.unlink(missing_ok=True)
         raise
@@ -140,7 +180,7 @@ def upload_document(
         category=category,
         original_filename=original,
         stored_filename=stored,
-        content_type=file.content_type,
+        content_type=detected,
         size_bytes=size,
         uploaded_by=user.id,
         uploaded_by_name=user.full_name,

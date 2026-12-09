@@ -12,6 +12,8 @@ _FREQUENCIES = {
     "Half-yearly": 6,
     "Yearly": 12,
 }
+_started = False
+_lock = threading.Lock()
 
 
 def _at_month(year: int, month: int, day: int) -> date:
@@ -130,4 +132,9 @@ def _loop():
 
 
 def start_recurrence():
+    global _started
+    with _lock:
+        if _started:
+            return
+        _started = True
     threading.Thread(target=_loop, daemon=True).start()

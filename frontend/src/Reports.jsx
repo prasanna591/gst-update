@@ -17,6 +17,7 @@ import {
   Users,
 } from "lucide-react";
 import api, { apiErrorMessage } from "./api";
+import { useBranding } from "./brandingContext";
 import DetailCard from "./DetailCard";
 import "./App.css";
 
@@ -99,6 +100,7 @@ function sectionFilters(section, source = {}) {
 }
 
 export default function Reports() {
+  const branding = useBranding();
   const [clients, setClients] = useState([]);
   const [section, setSection] = useState("summary");
   const [filters, setFilters] = useState(EMPTY_FILTERS);
@@ -684,10 +686,10 @@ export default function Reports() {
         <section className="report-print">
           <header className="report-print__header">
             <div className="report-print__brand">
-              <div className="report-print__logo">G</div>
+              <div className="report-print__logo">{branding.logo ? <img src={branding.logo} alt="" /> : branding.name.charAt(0).toUpperCase()}</div>
               <div>
-                <strong>GST Office</strong>
-                <span>Client management system</span>
+                <strong>{branding.name}</strong>
+                <span>{branding.tagline}</span>
               </div>
             </div>
             <div className="report-print__meta">
@@ -739,7 +741,7 @@ export default function Reports() {
 
           <footer className="report-print__footer">
             <span>Confidential — generated for internal use.</span>
-            <span>GST Office · {sectionLabel}</span>
+            <span>{branding.name} · {sectionLabel}</span>
           </footer>
         </section>,
         document.body

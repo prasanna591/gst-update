@@ -18,9 +18,11 @@ import ClientDetail from "./ClientDetail";
 import GlobalSearch from "./GlobalSearch";
 import Services from "./Services";
 import Reports from "./Reports";
+import Accounts from "./Accounts";
 import Calendar from "./Calendar";
 import { useAuth } from "./authContext";
 import { useConfirm } from "./confirmContext";
+import { useBranding } from "./brandingContext";
 import {
   Users, Search, Plus, LayoutDashboard, FileText, CalendarDays, IndianRupee, ListChecks, Gift, ReceiptText,
   Settings, RefreshCw, X, Pencil, Eye, CheckCircle2, AlertCircle, UserCheck, LogOut, ShieldCheck, Menu,
@@ -43,6 +45,7 @@ export default function App() {
   const { pathname } = useLocation();
   const navigate = useNavigate();
   const { user, logout } = useAuth();
+  const branding = useBranding();
   const askConfirm = useConfirm();
   const [menuOpen, setMenuOpen] = useState(false);
   const [logoutConfirm, setLogoutConfirm] = useState(false);
@@ -61,6 +64,7 @@ export default function App() {
     if (pathname === "/invoices") return "Invoices";
     if (pathname === "/documents") return "Documents";
     if (pathname === "/reports") return "Custom reports";
+    if (pathname === "/accounts") return "Income & expenses";
     if (pathname === "/settings") return "Settings";
     if (pathname === "/users") return "User management";
     return "Workspace";
@@ -335,8 +339,8 @@ export default function App() {
     <div className="app-shell">
       <div className="mobile-bar">
         <div className="brand">
-          <div className="brand-icon">G</div>
-          <div><strong>GST Office</strong><small>Client management</small></div>
+          <div className="brand-icon">{branding.logo ? <img src={branding.logo} alt="" /> : branding.name.charAt(0).toUpperCase()}</div>
+          <div><strong>{branding.name}</strong><small>{branding.tagline}</small></div>
         </div>
         <button
           className="icon-btn"
@@ -361,9 +365,10 @@ export default function App() {
         >
           <X size={18} />
         </button>
+        <div className="sidebar-scroll">
         <div className="brand">
-          <div className="brand-icon">G</div>
-          <div><strong>GST Office</strong><small>Client management</small></div>
+          <div className="brand-icon">{branding.logo ? <img src={branding.logo} alt="" /> : branding.name.charAt(0).toUpperCase()}</div>
+          <div><strong>{branding.name}</strong><small>{branding.tagline}</small></div>
         </div>
 
         <p className="nav-heading">Workspace</p>
@@ -380,6 +385,7 @@ export default function App() {
           <NavLink className="nav-item" to="/invoices"><ReceiptText size={18} /> Invoices</NavLink>
           <NavLink className="nav-item" to="/documents"><FileText size={18} /> Documents</NavLink>
           <NavLink className="nav-item" to="/reports"><BarChart3 size={18} /> Reports</NavLink>
+          <NavLink className="nav-item" to="/accounts"><IndianRupee size={18} /> Income & expense</NavLink>
           <NavLink className="nav-item" to="/settings"><Settings size={18} /> Settings</NavLink>
           {user?.role === "Admin" && (
             <NavLink className="nav-item" to="/users"><ShieldCheck size={18} /> Users</NavLink>
@@ -413,6 +419,7 @@ export default function App() {
               <span className="logout-label">Sign out</span>
             </button>
           </div>
+        </div>
         </div>
         </aside>
 
@@ -453,6 +460,8 @@ export default function App() {
         <ImportantDates />
       ) : pathname === "/reports" ? (
         <Reports />
+      ) : pathname === "/accounts" ? (
+        <Accounts />
       ) : pathname === "/settings" ? (
         <SettingsPage />
       ) : pathname === "/users" && user?.role === "Admin" ? (

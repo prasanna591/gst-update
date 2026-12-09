@@ -23,8 +23,8 @@ export default function SyncStatus() {
     const ok = await askConfirm({
       title: "Resolve sync conflict?",
       message: keep === "drive"
-        ? "The data on this laptop will be replaced with the Google Drive data."
-        : "The Google Drive data will be replaced with the data on this laptop.",
+        ? "Business data on this laptop will be replaced with the Google Drive data. Login accounts stay unchanged."
+        : "Google Drive business data will be replaced with the data on this laptop. Login accounts stay unchanged.",
       confirmLabel: keep === "drive" ? "Use Google data" : "Keep laptop data",
       tone: "default",
     });

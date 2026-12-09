@@ -1,8 +1,9 @@
-import { useEffect, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import {
   Plus, Pencil, Trash2, X, IndianRupee, AlertTriangle, CalendarClock, CheckCircle2, Search,
   ReceiptText, Mail, Printer, Wallet, ListChecks, Bell, History, Send, FileText, ArrowRight, Undo2,
+  Clock3, RotateCcw,
 } from "lucide-react";
 import api from "./api";
 
@@ -59,8 +60,11 @@ export default function Fees() {
   const [confirmChecked, setConfirmChecked] = useState(false);
   const [loading, setLoading] = useState(true);
   const [invoiceNotice, setInvoiceNotice] = useState(null);
+  const [invoicePreview, setInvoicePreview] = useState(null);
+  const previewFrameRef = useRef(null);
   const [selected, setSelected] = useState([]);
   const [feeDetail, setFeeDetail] = useState(null);
+  const [expandedFeeId, setExpandedFeeId] = useState(null);
   const [detailTab, setDetailTab] = useState("Overview");
   const [paymentFee, setPaymentFee] = useState(null);
   const [paymentForm, setPaymentForm] = useState(null);
@@ -525,12 +529,33 @@ export default function Fees() {
   async function viewInvoice(invoiceId) {
     try {
       const r = await api.get(`/api/invoices/${invoiceId}/html`, { responseType: "text" });
-      const blob = new Blob([r.data], { type: "text/html" });
-      const url = URL.createObjectURL(blob);
-      window.open(url, "_blank", "noopener,noreferrer");
-      setTimeout(() => URL.revokeObjectURL(url), 60000);
+      setInvoicePreview({ html: `${r.data}<script src="/preview-print.js"></script>` });
     } catch {
       notify({ type: "error", text: "Could not open the invoice." });
+    }
+  }
+
+  function printPreview() {
+    const frame = previewFrameRef.current;
+    if (!frame?.contentWindow) return;
+    frame.contentWindow.focus();
+    frame.contentWindow.postMessage("gst-print", "*");
+  }
+
+  async function generateInvoice(f) {
+    try {
+      const r = await api.post(`/api/fees/${f.id}/invoice`);
+      setInvoiceNotice({
+        invoiceId: r.data.invoice_id,
+        invoiceNo: r.data.invoice_no,
+        clientName: f.client_name,
+        email: clients.find((c) => c.id === f.client_id)?.email || "",
+        message: `Invoice ${r.data.invoice_no} generated.`,
+      });
+      await load();
+      if (feeDetail?.fee.id === f.id) await refreshDetails(f.id);
+    } catch {
+      notify({ type: "error", text: "Could not generate the invoice." });
     }
   }
 
@@ -567,6 +592,10 @@ export default function Fees() {
 
   function toggleSelect(id) {
     setSelected((prev) => prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]);
+  }
+
+  function toggleSummary(id) {
+    setExpandedFeeId((current) => current === id ? null : id);
   }
 
   const allShownSelected = shown.length > 0 && shown.every((f) => selected.includes(f.id));
@@ -650,15 +679,15 @@ export default function Fees() {
         <div className="panel-tools">
           <div className="tabs">
             {[
-              ["Pending", pending.filter((f) => f.status === "Pending").length],
-              ["Partial", partial.length],
-              ["Upfront", upfrontPending.length],
-              ["Overdue", overdue.length],
-              ["Follow-ups", followups.length],
-              ["Paid", paid.length],
-              ["All", fees.length],
-            ].map(([t, n]) => (
-              <button key={t} className={tab === t ? "on" : ""} onClick={() => setTab(t)}>{t} ({n})</button>
+              ["Pending", pending.filter((f) => f.status === "Pending").length, Clock3],
+              ["Partial", partial.length, IndianRupee],
+              ["Upfront", upfrontPending.length, Wallet],
+              ["Overdue", overdue.length, AlertTriangle],
+              ["Follow-ups", followups.length, Bell],
+              ["Paid", paid.length, CheckCircle2],
+              ["All", fees.length, ListChecks],
+            ].map(([t, n, Icon]) => (
+              <button key={t} className={tab === t ? "on" : ""} onClick={() => setTab(t)}><Icon size={14} /> {t} ({n})</button>
             ))}
           </div>
           <div className="search-box">
@@ -668,9 +697,9 @@ export default function Fees() {
           {selected.length > 0 && (
             <div className="row-actions" style={{ marginLeft: "auto" }}>
               <button className="secondary-btn" onClick={() => bulkAction("followup")}><Bell size={14} /> Follow up tomorrow</button>
-              <button className="secondary-btn" onClick={() => bulkAction("paid")}>Mark paid</button>
-              <button className="secondary-btn" onClick={() => bulkAction("pending")}>Mark pending</button>
-              <button className="secondary-btn danger" onClick={() => bulkAction("delete")}>Delete</button>
+              <button className="secondary-btn" onClick={() => bulkAction("paid")}><CheckCircle2 size={14} /> Mark paid</button>
+              <button className="secondary-btn" onClick={() => bulkAction("pending")}><RotateCcw size={14} /> Mark pending</button>
+              <button className="secondary-btn danger" onClick={() => bulkAction("delete")}><Trash2 size={14} /> Delete</button>
             </div>
           )}
         </div>
@@ -686,7 +715,7 @@ export default function Fees() {
           </div>
         ) : (
           <div className="table-wrap">
-            <table>
+            <table className="fees-table">
               <thead>
                 <tr><th><input type="checkbox" checked={allShownSelected} onChange={toggleAll} title="Select all" /></th><th>Paid</th><th>Client</th><th>Purpose / stage</th><th>Amount</th><th>Received</th><th>Due date</th><th>Follow-up</th><th>Actions</th></tr>
               </thead>
@@ -696,7 +725,8 @@ export default function Fees() {
                   const follow = followupText(f);
                   const late = f.status !== "Paid" && daysFrom(f.due_date) < 0;
                   return (
-                    <tr key={f.id} className={`clickable-row ${late ? "row-late" : f.status === "Paid" ? "row-paid" : ""}`} onClick={() => openDetails(f)}>
+                    <Fragment key={f.id}>
+                    <tr className={`clickable-row ${late ? "row-late" : f.status === "Paid" ? "row-paid" : ""} ${expandedFeeId === f.id ? "row-expanded" : ""}`} onClick={() => toggleSummary(f.id)}>
                       <td onClick={(e) => e.stopPropagation()}><input type="checkbox" checked={selected.includes(f.id)} onChange={() => toggleSelect(f.id)} title="Select fee" /></td>
                       <td onClick={(e) => e.stopPropagation()}><input type="checkbox" className="task-check" checked={f.status === "Paid"} onChange={() => toggle(f)} title="Mark fully paid" /></td>
                       <td>
@@ -706,7 +736,7 @@ export default function Fees() {
                         </div>
                       </td>
                       <td>
-                        <button className="link-btn" onClick={(e) => { e.stopPropagation(); openDetails(f); }}>{f.purpose}</button>
+                        <button className="link-btn" onClick={(e) => { e.stopPropagation(); toggleSummary(f.id); }}>{f.purpose}</button>
                         <span className="fee-meta">{f.reference_person || "No contact"}</span>
                         <span className={`stage-chip stage-${(f.process_stage || "New").toLowerCase().replace(/\s+/g, "-")}`}>{f.process_stage || "New"}</span>
                         {Number(f.upfront_amount) > 0 && <span className={`upfront-badge ${f.upfront_status === "Received" ? "done" : ""}`}>Upfront {f.upfront_status}</span>}
@@ -721,40 +751,32 @@ export default function Fees() {
                       <td>{follow.text === "Not scheduled" ? <span className="muted">—</span> : <span className={`due-note ${follow.cls}`}>{follow.text}</span>}{f.followup_note && <span className="fee-meta">{f.followup_note}</span>}</td>
                       <td onClick={(e) => e.stopPropagation()}>
                         <div className="row-actions">
-                          <button className="icon-btn sm" title="Fee details and activity" onClick={() => openDetails(f)}><FileText size={15} /></button>
+                          <button className="secondary-btn sm" title="Fee details and activity" onClick={() => openDetails(f)}><FileText size={14} /> Details</button>
                           <button className="icon-btn sm" title="Record payment" onClick={() => openPayment(f)}><Wallet size={15} /></button>
-                          <button className="icon-btn sm" title="Create payment plan" onClick={() => openPlan(f)}><ListChecks size={15} /></button>
                           <button className="icon-btn sm" title="Schedule follow-up" onClick={() => openFollowup(f)}><Bell size={15} /></button>
-                          <button className="icon-btn sm" title="Extend due date" onClick={() => openExtend(f)}><CalendarClock size={15} /></button>
-                          {f.invoice_id ? (
-                            <button className="icon-btn sm" title="View invoice" onClick={() => viewInvoice(f.invoice_id)}><ReceiptText size={15} /></button>
-                          ) : f.status === "Paid" ? (
-                            <button
-                              className="icon-btn sm"
-                              title="Generate invoice"
-                              onClick={async () => {
-                                try {
-                                  const r = await api.post(`/api/fees/${f.id}/invoice`);
-                                  setInvoiceNotice({
-                                    invoiceId: r.data.invoice_id,
-                                    invoiceNo: r.data.invoice_no,
-                                    clientName: f.client_name,
-                                    email: clients.find((c) => c.id === f.client_id)?.email || "",
-                                    message: `Invoice ${r.data.invoice_no} generated.`,
-                                  });
-                                  await load();
-                                  if (feeDetail?.fee.id === f.id) await refreshDetails(f.id);
-                                } catch {
-                                  notify({ type: "error", text: "Could not generate the invoice." });
-                                }
-                              }}
-                            ><ReceiptText size={15} /></button>
-                          ) : null}
-                          <button className="icon-btn sm" title="Edit" onClick={() => openEdit(f)}><Pencil size={15} /></button>
-                          <button className="icon-btn sm danger" title="Delete" onClick={() => remove(f)}><Trash2 size={15} /></button>
+                          <button className="icon-btn sm" title="Edit fee" onClick={() => openEdit(f)}><Pencil size={15} /></button>
+                          <button className="icon-btn sm danger" title="Delete fee" onClick={() => remove(f)}><Trash2 size={15} /></button>
                         </div>
                       </td>
                     </tr>
+                    {expandedFeeId === f.id && (
+                      <tr className="fee-inline-row">
+                        <td colSpan={9}>
+                          <div className="fee-inline-panel">
+                            <div className="fee-summary-grid">
+                              <div><span>Client</span><strong>{f.client_name}</strong><small>{f.reference_person || "No contact"}</small></div>
+                              <div><span>Purpose</span><strong>{f.purpose}</strong><small>{f.process_stage || "New"}</small></div>
+                              <div><span>Amount</span><strong>{inr(f.amount)}</strong><small>Balance {inr(balance(f))}</small></div>
+                              <div><span>Received</span><strong>{inr(f.paid_amount)}</strong><small>{f.status || "Pending"}</small></div>
+                              <div><span>Due date</span><strong>{fmt(f.due_date)}</strong><small className={due.cls}>{due.text}</small></div>
+                              <div><span>Follow-up</span><strong>{f.next_followup_date ? fmt(f.next_followup_date) : "Not scheduled"}</strong><small>{f.followup_note || "—"}</small></div>
+                            </div>
+                            <div className="fee-inline-note"><span>Notes</span><p>{f.notes || "No notes added."}</p></div>
+                          </div>
+                        </td>
+                      </tr>
+                    )}
+                    </Fragment>
                   );
                 })}
               </tbody>
@@ -839,7 +861,12 @@ export default function Fees() {
               <button className="secondary-btn" onClick={() => openFollowup(detailFee)}><Bell size={15} /> Follow-up</button>
               <button className="secondary-btn" onClick={() => openReminder(detailFee)}><Send size={15} /> Reminder</button>
               <button className="secondary-btn" onClick={() => openExtend(detailFee)}><CalendarClock size={15} /> Extend date</button>
-              {detail.invoice_id && <button className="secondary-btn" onClick={() => viewInvoice(detail.invoice_id)}><Printer size={15} /> Invoice</button>}
+              {detail.invoice_id ? (
+                <button className="secondary-btn" onClick={() => viewInvoice(detail.invoice_id)}><Printer size={15} /> Invoice</button>
+              ) : detail.status === "Paid" ? (
+                <button className="secondary-btn" onClick={() => generateInvoice(detailFee)}><ReceiptText size={15} /> Generate invoice</button>
+              ) : null}
+              <button className="secondary-btn danger" onClick={() => remove(detailFee)}><Trash2 size={15} /> Delete fee</button>
             </div>
             <div className="stage-control">
               <label>Process stage
@@ -1096,6 +1123,31 @@ export default function Fees() {
                 <button type="submit" className="primary-btn"><Send size={15} /> Save reminder</button>
               </div>
             </form>
+          </section>
+        </div>
+      )}
+
+      {invoicePreview && (
+        <div className="modal-backdrop" onClick={() => setInvoicePreview(null)}>
+          <section className="modal invoice-preview" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-heading">
+              <div>
+                <h2>Invoice preview</h2>
+                <p>Print the invoice or save it as a PDF from your browser.</p>
+              </div>
+              <button className="icon-btn" onClick={() => setInvoicePreview(null)} aria-label="Close preview"><X /></button>
+            </div>
+            <iframe
+              ref={previewFrameRef}
+              srcDoc={invoicePreview.html}
+              className="preview-frame"
+              title="Invoice preview"
+              sandbox="allow-scripts allow-modals"
+            />
+            <div className="modal-actions">
+              <button className="secondary-btn" onClick={() => setInvoicePreview(null)}>Close</button>
+              <button className="primary-btn" onClick={printPreview}><Printer size={16} /> Print / save as PDF</button>
+            </div>
           </section>
         </div>
       )}

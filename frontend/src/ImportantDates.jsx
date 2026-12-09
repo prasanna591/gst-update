@@ -1,17 +1,17 @@
 import { useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import {
-  Plus, Pencil, Trash2, X, Cake, Building2, Sparkles, AlarmClock, Bell,
+  Plus, Pencil, Trash2, X, Cake, Building2, Sparkles, AlarmClock, Bell, MessageCircle,
   CalendarDays, CalendarClock, CalendarRange, Search,
 } from "lucide-react";
-import api from "./api";
+import api, { apiErrorMessage } from "./api";
 import DetailCard from "./DetailCard";
 import { useConfirm } from "./confirmContext";
 
-const KINDS = ["Registration", "Anniversary", "Deadline", "Custom"];
+const KINDS = ["Registration", "Company Start", "Anniversary", "Deadline", "Custom"];
 const REPEAT_FREQUENCIES = ["None", "Every N days", "Monthly", "Yearly"];
 const empty = { title: "", kind: "Registration", event_date: "", repeat_frequency: "Yearly", repeat_interval: 7, client_id: "", notes: "" };
-const ICONS = { Birthday: Cake, Registration: Building2, Anniversary: Sparkles, Deadline: AlarmClock, Custom: Bell };
+const ICONS = { Birthday: Cake, Registration: Building2, "Company Start": Building2, Anniversary: Sparkles, Festival: Sparkles, Deadline: AlarmClock, Custom: Bell };
 
 const fmt = (s) => new Date(s + "T00:00:00").toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" });
 const weekday = (s) => new Date(s + "T00:00:00").toLocaleDateString("en-IN", { weekday: "long" });
@@ -21,6 +21,12 @@ const repeatLabel = (i) => {
   if (frequency === "Monthly") return "Every month";
   if (frequency === "Yearly") return "Every year";
   return "One time";
+};
+const wishLabel = (i) => {
+  if (i.kind === "Birthday") return "WhatsApp birthday wish";
+  if (i.kind === "Festival") return "WhatsApp festival wish";
+  if (i.kind === "Company Start") return "WhatsApp company start wish";
+  return "WhatsApp wish";
 };
 
 function when(days) {
@@ -49,10 +55,15 @@ export default function ImportantDates() {
   const set = (k, v) => setForm((x) => ({ ...x, [k]: v }));
 
   async function load() {
-    const [d, c] = await Promise.all([api.get("/api/reminders/dates"), api.get("/api/clients/")]);
-    setItems(d.data); setClients(c.data); setLoading(false);
+    try {
+      const [d, c] = await Promise.all([api.get("/api/reminders/dates"), api.get("/api/clients/")]);
+      setItems(d.data); setClients(c.data); setLoading(false);
+    } catch (err) {
+      setError(await apiErrorMessage(err, "Could not load dates."));
+      setLoading(false);
+    }
   }
-  useEffect(() => { load().catch(() => { setError("Could not load dates."); setLoading(false); }); }, []);
+  useEffect(() => { load(); }, []);
 
   const todayN = items.filter((i) => i.days === 0).length;
   const weekN = items.filter((i) => i.days >= 0 && i.days <= 7).length;
@@ -111,6 +122,14 @@ export default function ImportantDates() {
       setError(typeof d === "string" ? d : "Could not delete this date.");
     }
   };
+
+  function sendWish(i) {
+    if (!i.whatsapp_url) {
+      setError("Add the client's phone number to send a WhatsApp wish.");
+      return;
+    }
+    window.open(i.whatsapp_url, "_blank", "noopener,noreferrer");
+  }
 
   return (
     <div className="page-content">
@@ -176,12 +195,24 @@ export default function ImportantDates() {
                       <td><span className={`pill pill-${k}`}>{i.kind}</span></td>
                       <td>{i.client_name || <span className="muted">—</span>}</td>
                       <td onClick={(e) => e.stopPropagation()}>
-                        {i.source === "custom" ? (
-                          <div className="row-actions">
-                            <button className="icon-btn sm" title="Edit" onClick={() => openEdit(i)}><Pencil size={15} /></button>
-                            <button className="icon-btn sm" title="Delete" onClick={() => remove(i)}><Trash2 size={15} /></button>
-                          </div>
-                        ) : <span className="muted">Automatic</span>}
+                        <div className="row-actions">
+                          {i.client_id && (
+                            <button
+                              className="icon-btn sm"
+                              title={i.whatsapp_url ? wishLabel(i) : "Client phone number missing"}
+                              onClick={() => sendWish(i)}
+                              disabled={!i.whatsapp_url}
+                            >
+                              <MessageCircle size={15} />
+                            </button>
+                          )}
+                          {i.source === "custom" ? (
+                            <>
+                              <button className="icon-btn sm" title="Edit" onClick={() => openEdit(i)}><Pencil size={15} /></button>
+                              <button className="icon-btn sm" title="Delete" onClick={() => remove(i)}><Trash2 size={15} /></button>
+                            </>
+                          ) : !i.client_id ? <span className="muted">Automatic</span> : null}
+                        </div>
                       </td>
                     </tr>
                   );
@@ -254,7 +285,7 @@ export default function ImportantDates() {
       <DetailCard
         detail={detail ? {
           title: detail.title,
-          subtitle: `${repeatLabel(detail)} · ${detail.client_name || "No client"}`,
+          subtitle: `${repeatLabel(detail)} A� ${detail.client_name || "No client"}`,
           rows: [
             ["Type", detail.kind],
             ["Date", fmt(detail.date)],
@@ -262,13 +293,23 @@ export default function ImportantDates() {
             ["When", when(detail.days).text],
             ["Repeat", repeatLabel(detail)],
             ["Client", detail.client_name || "—"],
-            ["Source", detail.source === "birthday" ? "Client birthday" : "Custom mark"],
+            ["Phone", detail.phone || "—"],
+            ["Source", detail.source === "birthday" ? "Client birthday" : detail.source === "festival" ? "Religion festival" : "Custom mark"],
           ],
-          note: detail.notes,
+          note: [detail.notes, detail.whatsapp_message ? `WhatsApp message: ${detail.whatsapp_message}` : null].filter(Boolean).join("\n") || null,
         } : null}
         onClose={() => setDetail(null)}
-        actions={detail?.source === "custom" ? (
-          <button className="primary-btn" onClick={() => { openEdit(detail); setDetail(null); }}>Edit date</button>
+        actions={detail ? (
+          <div className="row-actions">
+            {detail.client_id && (
+              <button className="secondary-btn" onClick={() => sendWish(detail)} disabled={!detail.whatsapp_url}>
+                <MessageCircle size={15} /> {wishLabel(detail)}
+              </button>
+            )}
+            {detail.source === "custom" && (
+              <button className="primary-btn" onClick={() => { openEdit(detail); setDetail(null); }}>Edit date</button>
+            )}
+          </div>
         ) : null}
       />
     </div>
