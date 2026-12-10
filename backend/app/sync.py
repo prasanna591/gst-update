@@ -107,14 +107,27 @@ def mark_dirty():
 # ---------- notice every real data change ----------
 # This works for every database engine (PostgreSQL in development, SQLite
 # in the packaged app), so automatic sync is not limited to the desktop build.
-@event.listens_for(Session, "before_commit")
-def _before(session):
-    objects = list(session.new) + list(session.dirty) + list(session.deleted)
-    if any(
+def _shared(objects) -> bool:
+    return any(
         hasattr(obj, "__table__") and obj.__table__.name not in IDENTITY_TABLES
         for obj in objects
-    ):
+    )
+
+
+@event.listens_for(Session, "before_commit")
+def _before(session):
+    # ``session.dirty`` also contains objects whose attributes were assigned the
+    # same value they already had (e.g. the notification refresher). Treating
+    # those as changes made every notification poll mark the data dirty and push
+    # a new revision to Drive every 30 seconds, which caused endless revisions
+    # and spurious conflicts between computers. Only real modifications count.
+    if _shared(session.new) or _shared(session.deleted):
         session.info["changed"] = True
+        return
+    for obj in session.dirty:
+        if _shared([obj]) and session.is_modified(obj, include_collections=False):
+            session.info["changed"] = True
+            return
 
 
 @event.listens_for(Session, "after_commit")
@@ -622,7 +635,10 @@ def public_state(*, authenticated: bool = False, include_internal: bool = False)
 
 @public_router.get("/status")
 def status(user=Depends(get_optional_user)):
-    return public_state(authenticated=bool(user))
+    # The desktop UI (Settings and the setup "restore from Drive" screen) reads
+    # ``error``/``last_sync`` from this endpoint to show whether sync is
+    # working. Those fields used to be stripped here, so failures were silent.
+    return public_state(authenticated=bool(user), include_internal=True)
 
 
 # ---------- Google sign-in ----------

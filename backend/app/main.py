@@ -89,8 +89,11 @@ async def lifespan(_: FastAPI):
     finally:
         db.close()
     sync_setup_token(not has_admin)
-    if has_admin:
-        start_sync()
+    # Start the sync loop even before an admin exists. On a brand-new install the
+    # first admin is created after startup, so gating this on ``has_admin`` left
+    # automatic sync disabled until the app was restarted. The loop no-ops while
+    # no Google account is connected.
+    start_sync()
     start_recurrence()
     start_notifications()
     yield

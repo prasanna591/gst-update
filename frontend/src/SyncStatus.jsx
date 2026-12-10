@@ -7,6 +7,7 @@ export default function SyncStatus() {
   const askConfirm = useConfirm();
   const [s, setS] = useState(null);
   const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
   const first = useRef(null);
 
   async function load() {
@@ -29,16 +30,28 @@ export default function SyncStatus() {
       tone: "default",
     });
     if (!ok) return;
+    setBusy(true);
     try {
       const r = await api.post("/api/sync/resolve", { keep });
       if (r.data?.status === "error") {
         setError(r.data.error || "Sync failed.");
         return;
       }
+      if (r.data?.status === "conflict") {
+        setError("The other computer changed the data again. Please choose again.");
+        load();
+        return;
+      }
+      if (r.data?.status === "offline") {
+        setError("No internet connection. Please try again when you are online.");
+        return;
+      }
       setError("");
       load();
-    } catch {
-      setError("Could not resolve the conflict. Please try again.");
+    } catch (err) {
+      setError(err?.response?.data?.detail || "Could not resolve the conflict. Please try again.");
+    } finally {
+      setBusy(false);
     }
   }
 
@@ -51,8 +64,12 @@ export default function SyncStatus() {
       <div style={{ fontSize: 12, padding: 8, background: "#fef2f2", border: "1px solid #fecaca", borderRadius: 10 }}>
         <strong style={{ color: "#b91c1c" }}>Two versions of your data exist.</strong>
         <div style={{ display: "grid", gap: 6, marginTop: 6 }}>
-          <button className="secondary-btn" onClick={() => resolve("local")}>Keep this laptop</button>
-          <button className="secondary-btn" onClick={() => resolve("drive")}>Use Google Drive data</button>
+          <button className="secondary-btn" disabled={busy} onClick={() => resolve("local")}>
+            {busy ? "Working…" : "Keep this laptop"}
+          </button>
+          <button className="secondary-btn" disabled={busy} onClick={() => resolve("drive")}>
+            {busy ? "Working…" : "Use Google Drive data"}
+          </button>
           {error && <span style={{ color: "#b91c1c" }}>{error}</span>}
         </div>
       </div>
