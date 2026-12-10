@@ -61,6 +61,10 @@ export default function Setup({ onDone }) {
   const [driveUrl, setDriveUrl] = useState("");
   const [setupTokenPath, setSetupTokenPath] = useState("");
   const [isLocalSetup, setIsLocalSetup] = useState(false);
+  const [driveConfigured, setDriveConfigured] = useState(null);
+  const [gClientId, setGClientId] = useState("");
+  const [gClientSecret, setGClientSecret] = useState("");
+  const [savingConfig, setSavingConfig] = useState(false);
   const drivePoll = useRef(null);
 
   useEffect(() => {
@@ -75,10 +79,39 @@ export default function Setup({ onDone }) {
         }
       })
       .catch(() => {});
+    api.get("/api/sync/status")
+      .then((res) => setDriveConfigured(Boolean(res.data?.configured)))
+      .catch(() => {});
     return () => clearInterval(drivePoll.current);
   }, []);
 
   const set = (k, v) => setForm((f) => ({ ...f, [k]: v }));
+
+  async function saveGoogleConfig() {
+    if (!gClientId.trim() || !gClientSecret.trim()) {
+      setDriveMsg("Enter both the Google Client ID and Client Secret from your first laptop's Google setup (or Google Cloud Console).");
+      return;
+    }
+    setSavingConfig(true);
+    try {
+      const r = await api.post("/api/sync/setup/google-config", {
+        setup_token: form.setup_token.trim(),
+        client_id: gClientId.trim(),
+        client_secret: gClientSecret.trim(),
+      });
+      if (r.data?.configured) {
+        setDriveConfigured(true);
+        setGClientSecret("");
+        setDriveMsg("Google credentials saved on this laptop. Now choose Restore from Google Drive below.");
+      } else {
+        setDriveMsg("Those credentials don't look complete — check them and try again.");
+      }
+    } catch (err) {
+      setDriveMsg(await apiErrorMessage(err, "Could not save the Google credentials."));
+    } finally {
+      setSavingConfig(false);
+    }
+  }
   const score = form.password ? strength(form.password) : 0;
   const matches = Boolean(form.confirm && form.password === form.confirm);
 
@@ -107,6 +140,7 @@ export default function Setup({ onDone }) {
           setDriveMsg("Could not check Google sign-in status.");
           return;
         }
+        if (s.configured !== undefined) setDriveConfigured(Boolean(s.configured));
         if (s.error) {
           clearInterval(drivePoll.current);
           setDriveMsg(s.error);
@@ -125,8 +159,8 @@ export default function Setup({ onDone }) {
           setDriveMsg(typeof d === "string" ? d : "Could not load the data.");
         }
       }, 2500);
-    } catch {
-      setDriveMsg("Could not start Google sign-in.");
+    } catch (err) {
+      setDriveMsg(await apiErrorMessage(err, "Could not start Google sign-in."));
     }
   }
 
@@ -327,6 +361,24 @@ export default function Setup({ onDone }) {
           <button className="setup-btn" disabled={saving}>
             {saving ? "Creating account..." : "Create account and continue"}
           </button>
+          {driveConfigured === false && (
+            <>
+              <p className="setup-note" style={{ marginTop: 4 }}>
+                This laptop doesn&apos;t have Google sign-in set up yet. Paste the same Client ID and Secret you used on your first laptop (Settings → Google sign-in setup there, or Google Cloud Console), save, then restore below.
+              </p>
+              <label className="sf">
+                <span>Google Client ID</span>
+                <input value={gClientId} onChange={(e) => setGClientId(e.target.value)} placeholder="xxxx.apps.googleusercontent.com" autoComplete="off" />
+              </label>
+              <label className="sf">
+                <span>Google Client Secret</span>
+                <input type="password" value={gClientSecret} onChange={(e) => setGClientSecret(e.target.value)} placeholder="Paste the client secret" autoComplete="off" />
+              </label>
+              <button type="button" className="secondary-btn" style={{ width: "100%", marginBottom: 10 }} disabled={savingConfig} onClick={saveGoogleConfig}>
+                {savingConfig ? "Saving..." : "Save Google credentials on this laptop"}
+              </button>
+            </>
+          )}
           <button type="button" className="secondary-btn" style={{ width: "100%", marginTop: 10 }} onClick={restoreFromDrive}>
             Already used this app? Restore from Google Drive
           </button>

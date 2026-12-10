@@ -4,6 +4,7 @@ import {
   ArrowLeft, Clock, AlertTriangle, CheckCircle2, FileText, Download,
 } from "lucide-react";
 import api, { apiErrorMessage } from "./api";
+import { downloadXlsx } from "./excel";
 
 function todayStr() {
   return new Date().toLocaleDateString("en-CA");
@@ -102,6 +103,59 @@ export default function ClientDetail() {
     }
   }
 
+  async function downloadStatement() {
+    try {
+      const { data: allFees } = await api.get("/api/fees/");
+      const myFees = (allFees || []).filter((f) => f.client_id === client.id);
+      const round2 = (n) => Math.round(Number(n || 0) * 100) / 100;
+      const billed = myFees.reduce((s, f) => s + Number(f.amount || 0), 0);
+      const received = myFees.reduce((s, f) => s + Number(f.paid_amount || 0), 0);
+      const sortedFilings = [...filings].sort((a, b) => String(b.due_date).localeCompare(String(a.due_date)));
+      downloadXlsx(`statement-${String(client.client_name || "client").replace(/[\s/]+/g, "-")}.xlsx`, [
+        {
+          name: "Summary",
+          rows: [
+            ["Client statement"],
+            ["Client", client.client_name],
+            ["Business", client.business_name || ""],
+            ["GSTIN", client.gstin || ""],
+            ["Phone", client.phone || ""],
+            ["Email", client.email || ""],
+            [],
+            ["Fees billed", round2(billed)],
+            ["Received", round2(received)],
+            ["Balance", round2(billed - received)],
+            ["Filings total", filings.length],
+            ["Documents", docs.length],
+          ],
+        },
+        {
+          name: "Filings",
+          rows: [
+            ["Return", "Period", "Due date", "Filed date", "Status", "ARN"],
+            ...sortedFilings.map((f) => [f.return_type || "", f.period || "", f.due_date || "", f.filed_date || "", getState(f), f.arn || ""]),
+          ],
+        },
+        {
+          name: "Fees",
+          rows: [
+            ["Purpose", "Amount", "Received", "Balance", "Due date", "Status"],
+            ...myFees.map((f) => [f.purpose || "", round2(f.amount), round2(f.paid_amount), round2(Number(f.amount || 0) - Number(f.paid_amount || 0)), f.due_date || "", f.status || ""]),
+          ],
+        },
+        {
+          name: "Documents",
+          rows: [
+            ["Title", "File name", "Category", "Size (bytes)", "Uploaded"],
+            ...docs.map((d) => [d.title || "", d.original_filename || "", d.category || "", d.size_bytes ?? "", d.uploaded_at || ""]),
+          ],
+        },
+      ]);
+    } catch (err) {
+      setError(`Could not download the statement: ${await apiErrorMessage(err, "Please try again.")}`);
+    }
+  }
+
   if (loading) {
     return (
       <div className="page-content">
@@ -167,6 +221,12 @@ export default function ClientDetail() {
               </span>
             </p>
           </div>
+      </div>
+
+      <div className="page-actions-bar" style={{ marginTop: 14 }}>
+        <button className="secondary-btn" onClick={downloadStatement}>
+          <Download size={16} /> Download statement (Excel)
+        </button>
       </div>
 
       {error && <div className="login-error" style={{ marginBottom: 18 }}>{error}</div>}

@@ -1,27 +1,28 @@
-import { useCallback, useEffect, useState } from "react";
+import { Suspense, lazy, useCallback, useEffect, useState } from "react";
 import '@fontsource-variable/inter';
 import { NavLink, Link, useLocation, useNavigate } from "react-router-dom";
-import Auditors from "./Auditors";
-import Filings from "./Filings";
-import Fees from "./Fees";
-import Invoices from "./Invoices";
-import Tasks from "./Tasks";
-import ImportantDates from "./ImportantDates";
-import Dashboard from "./Dashboard";
-import Documents from "./Documents";
-import UsersPage from "./Users";
-import SettingsPage from "./Settings";
 import NotificationBell from "./NotificationBell";
 import SyncStatus from "./SyncStatus";
 import NavBadge from "./NavBadge";
-import ClientDetail from "./ClientDetail";
 import GlobalSearch from "./GlobalSearch";
-import Services from "./Services";
-import Reports from "./Reports";
-import Accounts from "./Accounts";
-import Calendar from "./Calendar";
+
+const Auditors = lazy(() => import("./Auditors"));
+const Filings = lazy(() => import("./Filings"));
+const Fees = lazy(() => import("./Fees"));
+const Invoices = lazy(() => import("./Invoices"));
+const Tasks = lazy(() => import("./Tasks"));
+const ImportantDates = lazy(() => import("./ImportantDates"));
+const Dashboard = lazy(() => import("./Dashboard"));
+const Documents = lazy(() => import("./Documents"));
+const UsersPage = lazy(() => import("./Users"));
+const SettingsPage = lazy(() => import("./Settings"));
+const ClientDetail = lazy(() => import("./ClientDetail"));
+const Services = lazy(() => import("./Services"));
+const Reports = lazy(() => import("./Reports"));
+const Accounts = lazy(() => import("./Accounts"));
+const Calendar = lazy(() => import("./Calendar"));
 import { featureForPath, userCan } from "./features";
-import { Modal, Pager, useDirty, usePaged, useToast } from "./ui";
+import { Modal, Pager, SkeletonRows, useDirty, usePaged, useToast } from "./ui";
 import { useAuth } from "./authContext";
 import { useConfirm } from "./confirmContext";
 import { useBranding } from "./brandingContext";
@@ -71,6 +72,29 @@ export default function App() {
   const branding = useBranding();
   const askConfirm = useConfirm();
   const [menuOpen, setMenuOpen] = useState(false);
+  const [density, setDensity] = useState(() => (localStorage.getItem("gst-density") === "compact" ? "compact" : "comfortable"));
+  const [showShortcuts, setShowShortcuts] = useState(false);
+
+  useEffect(() => {
+    document.documentElement.classList.toggle("density-compact", density === "compact");
+  }, [density]);
+
+  useEffect(() => {
+    const onDensity = () => setDensity(localStorage.getItem("gst-density") === "compact" ? "compact" : "comfortable");
+    const onKey = (e) => {
+      if (e.key !== "?") return;
+      const t = e.target;
+      if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable)) return;
+      e.preventDefault();
+      setShowShortcuts(true);
+    };
+    window.addEventListener("gst:density", onDensity);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("gst:density", onDensity);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, []);
   const [logoutConfirm, setLogoutConfirm] = useState(false);
 
   const pageTitle = (() => {
@@ -481,6 +505,7 @@ export default function App() {
         </div>
         </header>
 
+        <Suspense fallback={<SkeletonRows count={4} />}>
         {restricted ? (
           <section className="panel">
             <div className="empty-state">
@@ -704,6 +729,7 @@ export default function App() {
         </header>
         </>
       )}
+        </Suspense>
 
       {/* Add / Edit modal */}
       {showForm && (
@@ -905,6 +931,18 @@ export default function App() {
             </div>
         </Modal>
       )}
+
+      <Modal
+        open={showShortcuts}
+        onClose={() => setShowShortcuts(false)}
+        title="Keyboard shortcuts"
+      >
+        <div className="shortcut-list">
+          <p><kbd>Ctrl + K</kbd> Focus global search</p>
+          <p><kbd>Esc</kbd> Close dialogs, menus and search</p>
+          <p><kbd>?</kbd> Show this help</p>
+        </div>
+      </Modal>
     </div>
   );
 }

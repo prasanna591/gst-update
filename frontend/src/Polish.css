@@ -555,6 +555,11 @@ input[type="color"] { padding: 2px; height: 40px; cursor: pointer; }
 .gd-accounts-toggle input { margin-top: 2px; }
 .gd-accounts-toggle strong { display: block; font-size: 13.5px; color: #0f172a; }
 .gd-accounts-toggle small { display: block; margin-top: 2px; font-size: 12.5px; line-height: 1.5; color: #64748b; font-weight: 400; }
+.gd-history { border-top: 1px solid #e5e9f2; padding-top: 12px; }
+.gd-history strong { display: block; font-size: 12px; font-weight: 700; color: #64748b; text-transform: uppercase; letter-spacing: .04em; margin-bottom: 8px; }
+.gd-history ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 6px; }
+.gd-history li { display: flex; gap: 10px; font-size: 12.5px; color: #334155; }
+.gd-history li span { flex: none; color: #94a3b8; font-weight: 600; white-space: nowrap; }
 
 /* ---------- Staff feature selection ---------- */
 .feat-title { display: block; margin-bottom: 6px; color: #0f172a; font-size: 12.5px; font-weight: 600; }
@@ -592,3 +597,13 @@ th .sort-ind { margin-left: 4px; font-size: 10px; }
 .gs-actions-label { padding: 8px 10px 2px; font-size: 10.5px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: #94a3b8; }
 .report-presets { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 14px; }
 .report-presets > span { color: var(--ink-soft); font-size: 11.5px; font-weight: 700; letter-spacing: .35px; text-transform: uppercase; margin-right: 2px; }
+
+/* Compact density (Settings → Appearance, stored per device) */
+.density-compact td { padding: 8px 12px; }
+.density-compact .panel { padding: 16px; }
+.density-compact .stat-card { padding: 14px 16px; }
+.density-compact .form-grid { gap: 10px; }
+.density-compact .primary-btn, .density-compact .secondary-btn { padding: 7px 14px; }
+.shortcut-list { display: grid; gap: 10px; font-size: 13.5px; color: #334155; }
+.shortcut-list p { margin: 0; display: flex; align-items: center; gap: 10px; }
+.shortcut-list kbd { font-family: inherit; font-size: 11px; font-weight: 700; color: #0f172a; background: #f1f5f9; border: 1px solid #cbd5e1; border-bottom-width: 2px; border-radius: 6px; padding: 2px 7px; min-width: 64px; text-align: center; }

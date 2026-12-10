@@ -202,6 +202,7 @@ export default function Calendar() {
   return (
     <div className="page-content">
       <div className="page-actions-bar">
+        <Link className="secondary-btn" to="/dates">List view</Link>
         <button className="primary-btn" onClick={() => openMark(today)}><Plus size={16} /> Add marking date</button>
         <button className="secondary-btn" onClick={() => shift(-1)}><ChevronLeft size={16} /> Previous</button>
         <button className="secondary-btn" onClick={goToday}>Today</button>

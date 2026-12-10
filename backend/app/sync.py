@@ -4,7 +4,7 @@ from datetime import date, datetime, time as clock_time
 from decimal import Decimal
 from pathlib import Path
 
-from fastapi import APIRouter, Depends, Header, HTTPException
+from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from fastapi.responses import HTMLResponse
 from pydantic import BaseModel
 from typing import Literal
@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 from app.auth import get_optional_user, require_admin
 from app.database import SessionLocal, data_dir, engine
 from app.local_config import write_env
-from app.oauth_config import client_id, client_secret, is_configured, sync_redirect_uri
+from app.oauth_config import client_id, client_secret, is_configured, save_google_config, sync_redirect_uri
 from app.models import Base, User
 from app.setup_token import require_setup_token, sync_setup_token
 
@@ -73,7 +73,7 @@ def _base_state() -> dict:
     return {
         "base_rev": 0, "dirty": False, "dirty_since": 0, "changed_at": 0,
         "version": 0, "status": "idle", "error": "", "oauth_error": "",
-        "last_sync": None,
+        "last_sync": None, "history": [],
     }
 
 
@@ -109,6 +109,16 @@ def _mutate(**kw) -> dict:
 
 def _save(**kw):
     _mutate(**kw)
+
+
+def _event(text: str) -> None:
+    """Append a human-readable entry to the sync history (newest first)."""
+    with STATE_LOCK:
+        state = _read_unlocked()
+        history = state.get("history") or []
+        history.insert(0, {"t": datetime.now().strftime("%d %b %Y %H:%M"), "msg": text})
+        state["history"] = history[:20]
+        _write_unlocked(state)
 
 
 def mark_dirty():
@@ -281,6 +291,10 @@ def _read_tables() -> dict:
                 for row in rows:
                     if "uploaded_by" in row:
                         row["uploaded_by"] = None
+            if table.name == "tasks" and not _accounts_sync_enabled():
+                for row in rows:
+                    if "assignee_id" in row:
+                        row["assignee_id"] = None
             tables[table.name] = rows
     return tables
 
@@ -371,6 +385,10 @@ def _restore_tables(raw: dict):
                 for row in clean:
                     if "uploaded_by" in row:
                         row["uploaded_by"] = None
+            if table.name == "tasks" and not restore_users:
+                for row in clean:
+                    if "assignee_id" in row:
+                        row["assignee_id"] = None
             if clean:
                 keys = set().union(*(row.keys() for row in clean))
                 clean = [{key: row.get(key) for key in keys} for row in clean]
@@ -587,18 +605,24 @@ def sync_now(force=None, manual=False):
                 if not remote:
                     raise RuntimeError("No saved data was found in this Google account")
                 _pull(token, remote, started)
+                _event(f"Downloaded data from Google Drive (revision {rrev})")
             elif force == "local":
                 try:
                     _push(token, remote, rrev + 1)
                 except StaleRevision:
                     _save(status="conflict", error="")
+                    _event("Conflict — the Drive copy changed again; please choose again")
                     return public_state(include_internal=True)
                 _save(base_rev=rrev + 1, dirty=False, dirty_since=0)
+                _event(f"Uploaded this laptop's data to Google Drive (revision {rrev + 1})")
             elif rrev > s["base_rev"]:
                 if s["dirty"]:
                     _save(status="conflict", error="")
+                    if s.get("status") != "conflict":
+                        _event("Conflict detected — two versions of your data exist")
                     return public_state(include_internal=True)
                 _pull(token, remote, started)
+                _event(f"Downloaded data from Google Drive (revision {rrev})")
             elif s["dirty"] or not remote:
                 dirty_since = s.get("dirty_since") or s["changed_at"]
                 quiet = time.time() - s["changed_at"]
@@ -609,15 +633,21 @@ def sync_now(force=None, manual=False):
                     _push(token, remote, rrev + 1)
                 except StaleRevision:
                     _save(status="conflict", error="")
+                    _event("Conflict — the Drive copy changed again; please choose again")
                     return public_state(include_internal=True)
                 if _state()["changed_at"] == started:
                     _save(base_rev=rrev + 1, dirty=False, dirty_since=0)
                 else:
                     _save(base_rev=rrev + 1)
+                _event(f"Uploaded changes to Google Drive (revision {rrev + 1})")
             _save(status="synced", error="", oauth_error="", last_sync=datetime.now().strftime("%d %b %Y %H:%M"))
         except ConnectionError:
+            if _state().get("status") != "offline":
+                _event("Offline — will retry automatically")
             _save(status="offline", error="")
         except Exception as exc:
+            if _state().get("status") != "error":
+                _event(f"Sync problem: {exc}")
             _save(status="error", error=str(exc))
         return public_state(include_internal=True)
 
@@ -659,6 +689,7 @@ def public_state(*, authenticated: bool = False, include_internal: bool = False)
     if include_internal:
         result["error"] = s.get("oauth_error") or s["error"]
         result["last_sync"] = s["last_sync"]
+        result["history"] = s.get("history") or []
     return result
 
 
@@ -771,18 +802,57 @@ def _setup_token(value: str | None, header: str | None) -> str | None:
     return value or header
 
 
+def _is_local_request(request: Request) -> bool:
+    host = request.client.host if request.client else ""
+    return host in {"127.0.0.1", "::1", "localhost", "testclient"}
+
+
+def _require_setup_auth(request: Request, value: str | None, header: str | None) -> None:
+    # On the device itself (the desktop app) the setup token is redundant —
+    # mirror create_first_admin: only non-local callers must present it.
+    if not _is_local_request(request):
+        require_setup_token(_setup_token(value, header))
+
+
+class GoogleConfigRequest(BaseModel):
+    setup_token: str | None = None
+    client_id: str = ""
+    client_secret: str = ""
+
+
+@public_router.post("/setup/google-config")
+def setup_google_config(
+    payload: GoogleConfigRequest,
+    request: Request,
+    x_setup_token: str | None = Header(default=None, alias="X-Setup-Token"),
+):
+    """Save Google OAuth credentials during first-time setup on a new laptop.
+
+    Without this, restore can never start on a fresh install: credentials
+    live in this laptop's config file and there was no way to enter them
+    before first sign-in.
+    """
+    if _user_count() > 0:
+        raise HTTPException(403, "Already set up")
+    sync_setup_token(True)
+    _require_setup_auth(request, payload.setup_token, x_setup_token)
+    try:
+        status = save_google_config(payload.client_id, payload.client_secret)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    return {"configured": bool(status.get("configured"))}
+
+
 @public_router.post("/setup/connect")
 def setup_connect(
     payload: SetupRequest | None = None,
+    request: Request = None,
     x_setup_token: str | None = Header(default=None, alias="X-Setup-Token"),
 ):
     if _user_count() > 0:
         raise HTTPException(403, "Already set up")
     sync_setup_token(True)
-    require_setup_token(_setup_token(
-        payload.setup_token if payload else None,
-        x_setup_token,
-    ))
+    _require_setup_auth(request, payload.setup_token if payload else None, x_setup_token)
     _start_oauth()
     return {"status": "waiting"}
 
@@ -790,16 +860,16 @@ def setup_connect(
 @public_router.post("/setup/pull")
 def setup_pull(
     payload: SetupRequest | None = None,
+    request: Request = None,
     x_setup_token: str | None = Header(default=None, alias="X-Setup-Token"),
 ):
     if _user_count() > 0:
         raise HTTPException(403, "Already set up")
     sync_setup_token(True)
-    require_setup_token(_setup_token(
-        payload.setup_token if payload else None,
-        x_setup_token,
-    ))
+    _require_setup_auth(request, payload.setup_token if payload else None, x_setup_token)
     s = sync_now(force="drive", manual=True)
+    if not s.get("connected"):
+        raise HTTPException(400, "Google sign-in is not connected yet. Complete the Google sign-in first.")
     if s["status"] == "error":
         raise HTTPException(400, s["error"])
     if s["status"] == "offline":

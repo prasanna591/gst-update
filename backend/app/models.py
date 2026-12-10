@@ -169,6 +169,7 @@ class Task(Base):
     done_at = Column(DateTime, nullable=True)
     client_id = Column(Integer, ForeignKey("clients.id"), nullable=True)
     service_id = Column(Integer, ForeignKey("services.id"), nullable=True)
+    assignee_id = Column(Integer, ForeignKey("users.id"), nullable=True)
     fee_id = Column(Integer, ForeignKey("fees.id"), nullable=True)
     period = Column(String(10), nullable=True)
     auto_generated = Column(Boolean, nullable=False, default=False)

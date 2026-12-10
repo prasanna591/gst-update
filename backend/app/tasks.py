@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 
 from app.auth import get_db
 from app.fees import FeeIn, new_fee
-from app.models import Client, Fee, Invoice, Service, Task
+from app.models import Client, Fee, Invoice, Service, Task, User
 
 router = APIRouter(prefix="/api/tasks", tags=["Tasks"])
 
@@ -31,6 +31,7 @@ class TaskIn(BaseModel):
     priority: Literal["Normal", "High"] = "Normal"
     client_id: int | None = None
     service_id: int | None = None
+    assignee_id: int | None = None
     recurrence: Recurrence = "None"
     recurrence_end: date | None = None
     fee: TaskFeeIn | None = None
@@ -61,13 +62,15 @@ def _append_note(current: str | None, addition: str) -> str:
 
 
 def out(t: Task, client_name: str | None = None, service_name: str | None = None,
-        fee: Fee | None = None):
+        fee: Fee | None = None, assignee_name: str | None = None):
     return {
         "id": t.id, "title": t.title, "notes": t.notes, "due_date": t.due_date,
         "due_time": t.due_time, "priority": t.priority, "is_done": t.is_done, "client_id": t.client_id,
         "client_name": client_name,
         "service_id": t.service_id,
         "service_name": service_name,
+        "assignee_id": t.assignee_id,
+        "assignee_name": assignee_name,
         "recurrence": t.recurrence or "None",
         "recurrence_end": t.recurrence_end,
         "period": t.period,
@@ -136,18 +139,31 @@ def _service_name(db: Session, service_id: int | None) -> str | None:
     return service.name if service else None
 
 
+def _assignee_name(db: Session, assignee_id: int | None) -> str | None:
+    if not assignee_id:
+        return None
+    user = db.get(User, assignee_id)
+    return user.full_name if user else None
+
+
+def _check_assignee(db: Session, assignee_id: int | None) -> None:
+    if assignee_id and not db.get(User, assignee_id):
+        raise HTTPException(404, "Assignee not found")
+
+
 @router.get("/")
 def list_tasks(db: Session = Depends(get_db)):
     rows = (
-        db.query(Task, Client.client_name, Service.name, Fee)
+        db.query(Task, Client.client_name, Service.name, Fee, User.full_name)
         .outerjoin(Client, Client.id == Task.client_id)
         .outerjoin(Service, Service.id == Task.service_id)
         .outerjoin(Fee, Fee.id == Task.fee_id)
+        .outerjoin(User, User.id == Task.assignee_id)
         .order_by(Task.is_done, Task.due_date, Task.due_time, Task.priority)
         .all()
     )
-    return [out(t, client_name, service_name, fee)
-            for t, client_name, service_name, fee in rows]
+    return [out(t, client_name, service_name, fee, assignee_name)
+            for t, client_name, service_name, fee, assignee_name in rows]
 
 
 @router.post("/", status_code=201)
@@ -156,6 +172,7 @@ def create_task(data: TaskIn, db: Session = Depends(get_db)):
         raise HTTPException(404, "Client not found")
     if data.service_id and not db.get(Service, data.service_id):
         raise HTTPException(404, "Service not found")
+    _check_assignee(db, data.assignee_id)
 
     payload = data.model_dump(exclude={"fee"})
     recurrence = payload.get("recurrence") or "None"
@@ -187,7 +204,8 @@ def create_task(data: TaskIn, db: Session = Depends(get_db)):
     if fee:
         db.refresh(fee)
     return out(created[0], _client_name(db, created[0].client_id),
-               _service_name(db, created[0].service_id), fee)
+               _service_name(db, created[0].service_id), fee,
+               _assignee_name(db, created[0].assignee_id))
 
 
 @router.put("/{task_id}")
@@ -199,6 +217,7 @@ def update_task(task_id: int, data: TaskIn, db: Session = Depends(get_db)):
         raise HTTPException(404, "Client not found")
     if data.service_id and not db.get(Service, data.service_id):
         raise HTTPException(404, "Service not found")
+    _check_assignee(db, data.assignee_id)
     if t.fee_id and not data.client_id:
         raise HTTPException(422, "A task with a linked fee must have a client")
 
@@ -235,7 +254,8 @@ def update_task(task_id: int, data: TaskIn, db: Session = Depends(get_db)):
     db.refresh(t)
     if fee:
         db.refresh(fee)
-    return out(t, _client_name(db, t.client_id), _service_name(db, t.service_id), fee)
+    return out(t, _client_name(db, t.client_id), _service_name(db, t.service_id), fee,
+               _assignee_name(db, t.assignee_id))
 
 
 @router.patch("/{task_id}/done")

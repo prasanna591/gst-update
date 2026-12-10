@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Eye, EyeOff, AlertCircle, Cloud, CloudOff, CloudUpload, RefreshCw, ShieldCheck, FileText, Save, Trash2, Star, BellRing, Monitor, Volume2, RotateCcw, Send, Building2, ImagePlus } from "lucide-react";
+import { Eye, EyeOff, AlertCircle, Cloud, CloudOff, CloudUpload, RefreshCw, ShieldCheck, FileText, Download, Mail, Save, Trash2, Star, BellRing, Monitor, Volume2, RotateCcw, Send, Building2, ImagePlus } from "lucide-react";
 import api from "./api";
 import { useToast } from "./ui";
 import { useAuth } from "./authContext";
@@ -35,6 +35,13 @@ export default function SettingsPage() {
   const [show, setShow] = useState(false);
   const [saving, setSaving] = useState(false);
   const notify = useToast();
+  const [densityUi, setDensityUi] = useState(() => (localStorage.getItem("gst-density") === "compact" ? "compact" : "comfortable"));
+
+  function applyDensity(mode) {
+    localStorage.setItem("gst-density", mode);
+    setDensityUi(mode);
+    window.dispatchEvent(new Event("gst:density"));
+  }
 
   async function submit(event) {
     event.preventDefault();
@@ -82,6 +89,7 @@ export default function SettingsPage() {
             ...(user?.role === "Admin" ? [
               ["settings-business", "Business"],
               ["settings-google", "Google sign-in"],
+              ["settings-email", "Email"],
               ["settings-drive", "Drive sync"],
               ["settings-invoices", "Invoice templates"],
               ["settings-reminders", "Reminder rules"],
@@ -174,6 +182,19 @@ export default function SettingsPage() {
         </form>
       </section>
 
+      <section className="panel" style={{ marginTop: 18 }}>
+        <div className="panel-heading">
+          <div>
+            <h2>Appearance</h2>
+            <p>Display density for this device. Shortcuts: Ctrl+K search, Esc closes dialogs, ? shows shortcut help.</p>
+          </div>
+        </div>
+        <div className="gd-actions">
+          <button type="button" className={densityUi === "comfortable" ? "primary-btn" : "secondary-btn"} onClick={() => applyDensity("comfortable")}>Comfortable</button>
+          <button type="button" className={densityUi === "compact" ? "primary-btn" : "secondary-btn"} onClick={() => applyDensity("compact")}>Compact</button>
+        </div>
+      </section>
+
       <div id="settings-alerts" className="settings-anchor">
         <AlertPreferencesSection notify={notify} userId={user?.id} />
       </div>
@@ -184,6 +205,7 @@ export default function SettingsPage() {
           <section className="settings-stack">
             <div id="settings-business" className="settings-anchor"><BrandingSection notify={notify} /></div>
             <div id="settings-google" className="settings-anchor"><OAuthConfigSection notify={notify} /></div>
+            <div id="settings-email" className="settings-anchor"><EmailSettingsSection notify={notify} /></div>
             <div id="settings-drive" className="settings-anchor"><DriveSection notify={notify} /></div>
             <div id="settings-invoices" className="settings-anchor"><InvoiceTemplateSection notify={notify} /></div>
             <div id="settings-reminders" className="settings-anchor"><NotificationRulesSection notify={notify} /></div>
@@ -524,6 +546,101 @@ function OAuthConfigSection({ notify }) {
   );
 }
 
+function EmailSettingsSection({ notify }) {
+  const [form, setForm] = useState({ host: "smtp.gmail.com", port: 587, user: "", password: "", from_name: "GST Office" });
+  const [passwordSet, setPasswordSet] = useState(false);
+  const [configured, setConfigured] = useState(false);
+  const [testTo, setTestTo] = useState("");
+  const [busy, setBusy] = useState(false);
+  const set = (k, v) => setForm((f) => ({ ...f, [k]: v }));
+
+  async function load() {
+    try {
+      const r = await api.get("/api/settings/email");
+      setForm((f) => ({ ...f, host: r.data.host || f.host, port: r.data.port || 587, user: r.data.user || "", from_name: r.data.from_name || "GST Office", password: "" }));
+      setPasswordSet(Boolean(r.data.password_set));
+      setConfigured(Boolean(r.data.configured));
+      if (!testTo && r.data.user) setTestTo(r.data.user);
+    } catch { /* keep defaults */ }
+  }
+  useEffect(() => { load(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  async function save(e) {
+    e.preventDefault();
+    setBusy(true);
+    try {
+      const r = await api.post("/api/settings/email", { ...form, port: Number(form.port) });
+      setPasswordSet(Boolean(r.data.password_set));
+      setConfigured(Boolean(r.data.configured));
+      setForm((f) => ({ ...f, password: "" }));
+      notify("success", "Email settings saved.");
+    } catch (err) {
+      notify("error", err.response?.data?.detail || "Could not save email settings.");
+    } finally { setBusy(false); }
+  }
+
+  async function sendTest() {
+    const to = (testTo || form.user).trim();
+    if (!to) return notify("error", "Enter an email address to test.");
+    setBusy(true);
+    try {
+      await api.post("/api/settings/email/test", { to });
+      notify("success", `Test email sent to ${to}.`);
+    } catch (err) {
+      notify("error", err.response?.data?.detail || "Could not send the test email.");
+    } finally { setBusy(false); }
+  }
+
+  return (
+    <section className="panel gd">
+      <div className="gd-head">
+        <div className="gd-logo"><Mail size={22} /></div>
+        <div>
+          <h2>Email sending (SMTP)</h2>
+          <p>Used for invoice emails and password reset codes. For Gmail, use an App Password, not your account password.</p>
+        </div>
+      </div>
+      <div className="gd-body">
+        <form className="settings-stack" onSubmit={save}>
+          <div className="form-grid">
+            <label>SMTP server
+              <input value={form.host} onChange={(e) => set("host", e.target.value)} placeholder="smtp.gmail.com" />
+            </label>
+            <label>Port
+              <input type="number" min="1" max="65535" value={form.port} onChange={(e) => set("port", e.target.value)} />
+            </label>
+            <label>Username (email address)
+              <input value={form.user} onChange={(e) => set("user", e.target.value)} placeholder="you@firm.com" autoComplete="off" />
+            </label>
+            <label>Password / App Password
+              <input type="password" value={form.password} onChange={(e) => set("password", e.target.value)}
+                placeholder={passwordSet ? "Saved — leave blank to keep" : "Paste SMTP password"} autoComplete="new-password" />
+            </label>
+            <label className="full-width">Sender name shown to recipients
+              <input value={form.from_name} onChange={(e) => set("from_name", e.target.value)} placeholder="GST Office" />
+            </label>
+          </div>
+          <div className="gd-actions">
+            <button className="primary-btn" type="submit" disabled={busy}><Save size={15} /> Save settings</button>
+            <span className="settings-hint">{configured ? "Email is configured." : "Not configured yet."}</span>
+          </div>
+        </form>
+        <div className="form-grid" style={{ marginTop: 4 }}>
+          <label className="full-width">Send a test email to
+            <input type="email" value={testTo} onChange={(e) => setTestTo(e.target.value)} placeholder="you@firm.com" />
+          </label>
+        </div>
+        <div className="gd-actions">
+          <button type="button" className="secondary-btn" disabled={busy || !configured} onClick={sendTest}>
+            <Send size={15} /> Send test email
+          </button>
+          {!configured && <span className="settings-hint">Save the settings above first.</span>}
+        </div>
+      </div>
+    </section>
+  );
+}
+
 function DriveSection({ notify }) {
   const askConfirm = useConfirm();
   const [st, setSt] = useState(null);
@@ -531,6 +648,7 @@ function DriveSection({ notify }) {
   const [busy, setBusy] = useState(false);
   const [authUrl, setAuthUrl] = useState("");
   const poll = useRef(null);
+  const backupFileRef = useRef(null);
 
   const load = async () => {
     try {
@@ -583,6 +701,44 @@ function DriveSection({ notify }) {
         ? "Account sharing on — your accounts will sync with the backup."
         : "Account sharing off — accounts stay on this laptop.",
     );
+  }
+
+  async function downloadLocalBackup() {
+    try {
+      const r = await api.get("/api/backup/download", { responseType: "blob" });
+      const url = URL.createObjectURL(r.data);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "gst-office-backup.zip";
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      notify("success", "Local backup downloaded.");
+    } catch {
+      notify("error", "Could not create the local backup.");
+    }
+  }
+
+  async function restoreLocalBackup(event) {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file) return;
+    const ok = await askConfirm({
+      title: "Restore local backup?",
+      message: "This replaces ALL current data on this laptop with the backup file. This cannot be undone. (Your backup zip comes from Download local backup.)",
+      confirmLabel: "Restore backup",
+    });
+    if (!ok) return;
+    const fd = new FormData();
+    fd.append("file", file);
+    try {
+      await api.post("/api/backup/restore", fd, { headers: { "Content-Type": "multipart/form-data" } });
+      notify("success", "Backup restored. Restarting…");
+      setTimeout(() => window.location.reload(), 800);
+    } catch (err) {
+      notify("error", err.response?.data?.detail || "Could not restore the backup.");
+    }
   }
 
   async function disconnectGoogle() {
@@ -734,6 +890,25 @@ function DriveSection({ notify }) {
                 <small>Admin and staff accounts travel with the backup, so you sign in with the same email and password on every laptop. Passwords stay hashed inside your private Drive backup. Turn this off to keep accounts on this laptop only.</small>
               </span>
             </label>
+            <div className="gd-actions">
+              <button className="secondary-btn" disabled={busy} onClick={downloadLocalBackup}>
+                <Download size={16} /> Download local backup
+              </button>
+              <button className="secondary-btn" disabled={busy} onClick={() => backupFileRef.current?.click()}>
+                Restore local backup…
+              </button>
+              <input ref={backupFileRef} type="file" accept=".zip,application/zip" hidden onChange={restoreLocalBackup} />
+            </div>
+            {st.history?.length > 0 && (
+              <div className="gd-history">
+                <strong>Recent sync activity</strong>
+                <ul>
+                  {st.history.slice(0, 5).map((h, i) => (
+                    <li key={`${h.t}-${i}`}><span>{h.t}</span>{h.msg}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
           </>
         ) : (
           <ol className="gd-steps">

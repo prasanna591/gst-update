@@ -35,7 +35,8 @@ _COLUMNS = {
         "period": ("VARCHAR(10)", "VARCHAR(10)"),
         "auto_generated": ("BOOLEAN NOT NULL DEFAULT 0", "BOOLEAN NOT NULL DEFAULT FALSE"),
         "recurrence": ("VARCHAR(12) NOT NULL DEFAULT 'None'", "VARCHAR(12) NOT NULL DEFAULT 'None'"),
-        "recurrence_end": ("DATE", "DATE"),
+        "assignee_id": ("INTEGER", "INTEGER"),
+"recurrence_end": ("DATE", "DATE"),
     },
     "important_dates": {
         "repeat_frequency": ("VARCHAR(20) NOT NULL DEFAULT 'Yearly'", "VARCHAR(20) NOT NULL DEFAULT 'Yearly'"),

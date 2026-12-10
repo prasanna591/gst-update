@@ -295,6 +295,18 @@ def me(user: User = Depends(get_current_user)):
     return user
 
 
+@router.get("/team")
+def team(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Minimal teammate list (id/name/role) for assignee pickers."""
+    rows = (
+        db.query(User)
+        .filter(User.is_active.is_(True))
+        .order_by(User.full_name)
+        .all()
+    )
+    return [{"id": u.id, "full_name": u.full_name, "role": u.role} for u in rows]
+
+
 @router.post("/change-password")
 def change_password(
     data: PasswordChange,

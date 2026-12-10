@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import {
   Plus,
   Pencil,
@@ -301,7 +301,7 @@ export default function ImportantDates() {
             <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search by name, type or client..." />
           </div>
         </div>
-        <p className="page-note">Client birthdays are added automatically from each client's date of birth.</p>
+        <p className="page-note">Client birthdays are added automatically from each client&apos;s date of birth. <Link to="/calendar" style={{ fontWeight: 600 }}>View calendar →</Link></p>
         {error && !form && <p role="alert">{error}</p>}
 
         {!loading && shown.length === 0 ? (

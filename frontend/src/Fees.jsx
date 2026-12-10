@@ -9,6 +9,9 @@ import {
   CalendarClock,
   CheckCircle2,
   Search,
+  MessageCircle,
+  Copy,
+  Check,
   ReceiptText,
   Mail,
   Printer,
@@ -34,6 +37,14 @@ const inr = (n) => "₹" + Number(n || 0).toLocaleString("en-IN", { maximumFract
 const todayStr = () => new Date().toLocaleDateString("en-CA");
 const fmt = (s) => s ? new Date(s + "T00:00:00").toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" }) : "—";
 const daysFrom = (s) => Math.round((new Date(s + "T00:00:00") - new Date(todayStr() + "T00:00:00")) / 86400000);
+function normalizePhone(phone) {
+  if (!phone) return null;
+  let digits = String(phone).replace(/\D/g, "");
+  if (digits.startsWith("00")) digits = digits.slice(2);
+  if (digits.length === 11 && digits.startsWith("0")) digits = `91${digits.slice(1)}`;
+  else if (digits.length === 10) digits = `91${digits}`;
+  return digits.length >= 10 && digits.length <= 15 ? digits : null;
+}
 const addDays = (s, n) => {
   const d = new Date(s + "T00:00:00");
   d.setDate(d.getDate() + n);
@@ -120,6 +131,10 @@ export default function Fees() {
   const planDirty = useDirty(planForm, Boolean(planFee));
   const followupDirty = useDirty(followupForm, Boolean(followupFee));
   const reminderDirty = useDirty(reminderForm, Boolean(reminderFee));
+  const [bulkOpen, setBulkOpen] = useState(false);
+  const [bulkText, setBulkText] = useState("");
+  const [bulkSaveTpl, setBulkSaveTpl] = useState(false);
+  const [bulkCopied, setBulkCopied] = useState(false);
 
   function askConfirm(dialog) {
     setConfirmChecked(false);
@@ -165,6 +180,40 @@ export default function Fees() {
     return av.localeCompare(bv) * dir;
   });
   const pagedFees = usePaged(sortedFees, feePage);
+
+  function bulkPhone(f) {
+    const c = clients.find((x) => x.id === f.client_id);
+    return normalizePhone(c?.phone);
+  }
+  function openBulk() {
+    let tpl = "";
+    try { tpl = localStorage.getItem("waTpl:FeeReminder") || ""; } catch { /* ignore */ }
+    setBulkText(tpl || "Hello {{name}}, this is a gentle reminder that {{purpose}} of {{amount}} was due on {{due}}. Please arrange payment at the earliest. Thank you.");
+    setBulkCopied(false);
+    setBulkOpen(true);
+  }
+  function sendBulk(f) {
+    const text = bulkText
+      .replaceAll("{{name}}", f.client_name || "there")
+      .replaceAll("{{amount}}", inr(balance(f)))
+      .replaceAll("{{due}}", fmt(f.due_date))
+      .replaceAll("{{purpose}}", f.purpose || "your fee");
+    const digits = bulkPhone(f);
+    if (!digits) return;
+    if (bulkSaveTpl) {
+      try { localStorage.setItem("waTpl:FeeReminder", bulkText); } catch { /* ignore */ }
+    }
+    window.open(`https://wa.me/${digits}?text=${encodeURIComponent(text)}`, "_blank", "noopener,noreferrer");
+  }
+  async function copyBulkNumbers() {
+    const numbers = [...new Set(overdue.map(bulkPhone).filter(Boolean))];
+    if (!numbers.length) return;
+    try {
+      await navigator.clipboard.writeText(numbers.join(", "));
+      setBulkCopied(true);
+      setTimeout(() => setBulkCopied(false), 2000);
+    } catch { /* clipboard unavailable */ }
+  }
   function toggleFeeSort(key) {
     setFeeSort((cur) => (cur.key === key ? { key, dir: -cur.dir } : { key, dir: 1 }));
     setFeePage(1);
@@ -717,6 +766,9 @@ export default function Fees() {
             <Search size={18} />
             <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search client, purpose, stage or contact..." />
           </div>
+          <button className="secondary-btn" disabled={!overdue.length} onClick={openBulk}>
+            <MessageCircle size={16} /> Remind overdue ({overdue.length})
+          </button>
           {selected.length > 0 && (
             <div className="row-actions" style={{ marginLeft: "auto" }}>
               <button className="secondary-btn" onClick={() => bulkAction("followup")}><Bell size={14} /> Follow up tomorrow</button>
@@ -1129,6 +1181,58 @@ export default function Fees() {
                 <button type="submit" className="primary-btn"><Send size={15} /> Save reminder</button>
               </div>
             </form>
+        </Modal>
+      )}
+
+      {bulkOpen && (
+        <Modal
+          open
+          onClose={() => setBulkOpen(false)}
+          title="Remind overdue clients"
+          subtitle="Send each client a WhatsApp payment reminder. Placeholders: {{name}}, {{amount}}, {{due}}, {{purpose}}."
+          wide
+        >
+          <div className="form-grid">
+            <label className="full-width">Reminder message
+              <textarea rows="3" value={bulkText} onChange={(e) => setBulkText(e.target.value)} />
+            </label>
+          </div>
+          <label className="wish-tpl">
+            <input type="checkbox" checked={bulkSaveTpl} onChange={(e) => setBulkSaveTpl(e.target.checked)} />
+            Save as my default reminder template
+          </label>
+          <div style={{ marginTop: 16 }}>
+            {overdue.length === 0 ? (
+              <p className="muted">No overdue fees right now.</p>
+            ) : (
+              <div className="table-wrap">
+                <table>
+                  <thead><tr><th>Client</th><th>Purpose</th><th>Balance</th><th>Due</th><th>WhatsApp</th></tr></thead>
+                  <tbody>
+                    {overdue.map((f) => (
+                      <tr key={f.id}>
+                        <td><strong>{f.client_name}</strong></td>
+                        <td>{f.purpose}</td>
+                        <td className="money">{inr(balance(f))}</td>
+                        <td>{fmt(f.due_date)}</td>
+                        <td>
+                          <button className="icon-btn sm" title={bulkPhone(f) ? "Send WhatsApp reminder" : "Client phone number missing or invalid"} aria-label="Send WhatsApp reminder" disabled={!bulkPhone(f)} onClick={() => sendBulk(f)}>
+                            <MessageCircle size={15} />
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+          <div className="modal-actions">
+            <button type="button" className="secondary-btn" onClick={() => setBulkOpen(false)}>Close</button>
+            <button type="button" className="secondary-btn" disabled={!overdue.length} onClick={copyBulkNumbers}>
+              {bulkCopied ? <><Check size={15} /> Numbers copied</> : <><Copy size={15} /> Copy all numbers</>}
+            </button>
+          </div>
         </Modal>
       )}
 

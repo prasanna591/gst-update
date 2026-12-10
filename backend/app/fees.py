@@ -367,6 +367,32 @@ def backfill_fee_payments():
         db.close()
 
 
+@router.get("/activity")
+def fee_activity(limit: int = 20, db: Session = Depends(get_db)):
+    """Most recent fee events across all clients (Dashboard feed)."""
+    rows = (
+        db.query(FeeActivity, Fee.purpose, Client.client_name)
+        .join(Fee, Fee.id == FeeActivity.fee_id)
+        .outerjoin(Client, Client.id == Fee.client_id)
+        .order_by(FeeActivity.created_at.desc(), FeeActivity.id.desc())
+        .limit(max(1, min(limit, 100)))
+        .all()
+    )
+    return [
+        {
+            "id": a.id,
+            "fee_id": a.fee_id,
+            "purpose": purpose,
+            "client_name": client_name or "Client",
+            "kind": a.kind,
+            "message": a.message,
+            "activity_date": a.activity_date.isoformat() if a.activity_date else None,
+            "created_at": a.created_at.isoformat() if a.created_at else None,
+        }
+        for a, purpose, client_name in rows
+    ]
+
+
 @router.get("/")
 def list_fees(db: Session = Depends(get_db)):
     rows = (

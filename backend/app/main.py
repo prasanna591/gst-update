@@ -47,6 +47,8 @@ from app.oauth_router import router as oauth_router
 from app.users import router as users_router
 from app.documents import router as documents_router
 from app.setup import router as setup_router
+from app.local_backup import router as local_backup_router
+from app.email_settings import router as email_settings_router
 from app.setup_token import sync_setup_token
 from app.desktop_token import ensure_desktop_token, valid_desktop_token
 from app.rate_limit import is_rate_limited
@@ -197,6 +199,8 @@ app.include_router(branding_public_router)
 app.include_router(branding_router)
 app.include_router(sync_public_router)
 app.include_router(sync_router)
+app.include_router(local_backup_router)
+app.include_router(email_settings_router)
 
 
 @app.get("/api/health")

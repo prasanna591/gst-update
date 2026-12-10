@@ -16,7 +16,7 @@ import { useConfirm } from "./confirmContext";
 
 const todayStr = () => new Date().toLocaleDateString("en-CA");
 const emptyForm = () => ({
-  title: "", notes: "", due_date: todayStr(), due_time: "", priority: "Normal", client_id: "",
+  title: "", notes: "", due_date: todayStr(), due_time: "", priority: "Normal",   client_id: "", assignee_id: "",
   service_id: "", recurrence: "None", recurrence_end: "",
   with_fee: false, fee_amount: "", fee_purpose: "", fee_expected_date: "",
 });
@@ -46,6 +46,8 @@ export default function Tasks() {
   const [tasks, setTasks] = useState([]);
   const [clients, setClients] = useState([]);
   const [services, setServices] = useState([]);
+  const [team, setTeam] = useState([]);
+  const [assigneeFilter, setAssigneeFilter] = useState("all");
   const [loading, setLoading] = useState(true);
   const [tab, setTab] = useState(requestedView === "today" ? "Today" : "Focus");
   const [form, setForm] = useState(null);
@@ -63,14 +65,16 @@ export default function Tasks() {
 
   async function load() {
     try {
-      const [t, c, s] = await Promise.all([
+      const [t, c, s, tm] = await Promise.all([
         api.get("/api/tasks/"),
         api.get("/api/clients/"),
         api.get("/api/services/"),
+        api.get("/api/auth/team").catch(() => ({ data: [] })),
       ]);
       setTasks(t.data);
       setClients(c.data);
       setServices(s.data);
+      setTeam(tm.data || []);
       setError("");
       window.dispatchEvent(new Event("gst:data-changed"));
     } catch {
@@ -147,7 +151,8 @@ export default function Tasks() {
     Upcoming: [...upcoming].sort((a, b) => a.due_date.localeCompare(b.due_date) || (a.due_time || "").localeCompare(b.due_time || "")),
     Done: [...done].sort((a, b) => b.due_date.localeCompare(a.due_date) || (b.due_time || "").localeCompare(a.due_time || "")),
   };
-  const shown = lists[tab];
+  const shown = lists[tab].filter((t) => assigneeFilter === "all"
+    || (assigneeFilter === "none" ? !t.assignee_id : String(t.assignee_id) === assigneeFilter));
 
   const cards = [
     { label: "Due in 1-3 days", value: dueSoon.length, note: "Up next", icon: CalendarClock, tone: "blue", card: "" },
@@ -168,6 +173,7 @@ export default function Tasks() {
     setForm({
       title: t.title, notes: t.notes || "", due_date: t.due_date,
       due_time: t.due_time || "", priority: t.priority, client_id: t.client_id ? String(t.client_id) : "",
+      assignee_id: t.assignee_id ? String(t.assignee_id) : "",
       service_id: t.service_id ? String(t.service_id) : "",
       recurrence: t.recurrence || "None",
       recurrence_end: t.recurrence_end || "",
@@ -198,6 +204,7 @@ export default function Tasks() {
       due_time: form.due_time || null,
       priority: form.priority,
       client_id: form.client_id ? Number(form.client_id) : null,
+      assignee_id: form.assignee_id ? Number(form.assignee_id) : null,
       service_id: form.service_id ? Number(form.service_id) : null,
       recurrence: form.recurrence,
       recurrence_end: form.recurrence_end || null,
@@ -309,6 +316,13 @@ export default function Tasks() {
             </button>
           ))}
         </div>
+        <div style={{ marginTop: 12 }}>
+          <select className="filter-select" value={assigneeFilter} onChange={(e) => setAssigneeFilter(e.target.value)} aria-label="Filter by assignee">
+            <option value="all">All assignees</option>
+            <option value="none">Unassigned</option>
+            {team.map((u) => <option key={u.id} value={u.id}>{u.full_name}</option>)}
+          </select>
+        </div>
 
         {error && !form && <div className="login-error" role="alert" style={{ marginTop: 14 }}>{error}</div>}
 
@@ -336,6 +350,7 @@ export default function Tasks() {
                       ["Priority", t.priority || "—"],
                       ["Status", t.is_done ? "Done" : "Open"],
                       ["Client", t.client_name],
+                      ["Assignee", t.assignee_name || "Unassigned"],
                       ["Service", t.service_name],
                       ["Repeat", t.recurrence && t.recurrence !== "None" ? t.recurrence : "—"],
                       ["Repeat until", t.recurrence_end ? fmtDate(t.recurrence_end) : null],
@@ -357,6 +372,7 @@ export default function Tasks() {
                     <small>
                       {fmtDate(t.due_date)}{t.due_time ? ` · ${t.due_time}` : ""}{t.client_name ? ` · ${t.client_name}` : ""}
                       {t.service_name ? ` · ${t.service_name}` : ""}
+                      {t.assignee_name ? ` · ${t.assignee_name}` : ""}
                       {t.recurrence && t.recurrence !== "None" ? ` · repeats ${t.recurrence.toLowerCase()}` : ""}
                       {late ? ` · ${-n} day${-n === 1 ? "" : "s"} overdue` : n === 0 && !t.is_done ? " · Today" : n > 0 && !t.is_done ? ` · in ${n} day${n === 1 ? "" : "s"}` : ""}
                     </small>
@@ -405,6 +421,12 @@ export default function Tasks() {
                   <select value={form.client_id} onChange={(e) => set("client_id", e.target.value)}>
                     <option value="">No client</option>
                     {clients.map((c) => <option key={c.id} value={c.id}>{c.client_name}</option>)}
+                  </select>
+                </label>
+                <label className="full-width">Assignee (optional)
+                  <select value={form.assignee_id} onChange={(e) => set("assignee_id", e.target.value)}>
+                    <option value="">Unassigned</option>
+                    {team.map((u) => <option key={u.id} value={u.id}>{u.full_name}{u.role === "Admin" ? " (Admin)" : ""}</option>)}
                   </select>
                 </label>
                 <label className="full-width checkbox-field">

@@ -71,6 +71,7 @@ export default function Dashboard() {
   const [tasks, setTasks] = useState([]);
   const [fees, setFees] = useState([]);
   const [dates, setDates] = useState([]);
+  const [activity, setActivity] = useState([]);
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
 
@@ -78,13 +79,14 @@ export default function Dashboard() {
     setLoading(true);
     setFailed(false);
     try {
-      const [c, a, f, t, fe, d] = await Promise.all([
+      const [c, a, f, t, fe, d, act] = await Promise.all([
         api.get("/api/clients/").catch(() => ({ data: [] })),
         api.get("/api/auditors/").catch(() => ({ data: [] })),
         api.get("/api/filings/").catch(() => ({ data: [] })),
         api.get("/api/tasks/").catch(() => ({ data: [] })),
         api.get("/api/fees/").catch(() => ({ data: [] })),
         api.get("/api/reminders/dates").catch(() => ({ data: [] })),
+        api.get("/api/fees/activity?limit=15").catch(() => ({ data: [] })),
       ]);
       setClients(c.data);
       setAuditors(a.data);
@@ -92,6 +94,7 @@ export default function Dashboard() {
       setTasks(t.data);
       setFees(fe.data);
       setDates(d.data);
+      setActivity(act.data || []);
     } catch {
       setFailed(true);
     } finally {
@@ -359,6 +362,32 @@ export default function Dashboard() {
             <Link className="see-all" to="/filings">See all {upcoming.length} upcoming filings</Link>
           )}
         </div>
+      </section>
+      )}
+
+      {can("fees") && (
+      <section className="panel" style={{ marginTop: 24 }}>
+        <div className="panel-heading">
+          <div>
+            <h2>Recent fee activity</h2>
+            <p>Latest payments, stages and follow-ups across clients.</p>
+          </div>
+          <Link className="secondary-btn" to="/fees">All fees</Link>
+        </div>
+        {activity.length === 0 ? (
+          <p className="task-empty">No fee activity yet.</p>
+        ) : (
+          <ul className="dx-list">
+            {activity.slice(0, 8).map((a) => (
+              <li key={a.id} className="dx-row">
+                <div className="dx-body">
+                  <strong>{a.message}</strong>
+                  <small>{a.client_name} · {a.purpose} · {fmtDate(a.activity_date)}</small>
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
       </section>
       )}
 

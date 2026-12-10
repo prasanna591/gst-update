@@ -94,6 +94,15 @@ if (-not (Test-Path $FrontendIndex)) {
     throw "Frontend build not found at $FrontendIndex. Build the frontend first."
 }
 
+# The installer bundles backend/.env (Google OAuth + SMTP seeds) so a fresh
+# laptop imports them on first launch. Never package without one: fall back
+# to the placeholder template and warn loudly instead of failing the build.
+$BundledEnv = Join-Path $Root "backend\.env"
+if (-not (Test-Path $BundledEnv)) {
+    Copy-Item (Join-Path $Root "backend\.env.example") $BundledEnv
+    Write-Host "WARNING: backend\.env was missing - created it from .env.example (placeholder credentials). Fill in GOOGLE_CLIENT_ID/SECRET before distributing." -ForegroundColor Yellow
+}
+
 Write-Step "Packaging Electron app (electron-builder)"
 $ReleaseDir = Join-Path $Frontend "release"
 Remove-Item -Recurse -Force (Join-Path $ReleaseDir "win-unpacked") -ErrorAction SilentlyContinue
