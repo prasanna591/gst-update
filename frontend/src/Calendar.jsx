@@ -1,10 +1,18 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import {
-  ChevronLeft, ChevronRight, CalendarDays, FileText, IndianRupee, ListChecks, Gift, Plus, X,
+  ChevronLeft,
+  ChevronRight,
+  CalendarDays,
+  FileText,
+  IndianRupee,
+  ListChecks,
+  Gift,
+  Plus,
 } from "lucide-react";
 import api from "./api";
 import DetailCard from "./DetailCard";
+import { Modal, useDirty } from "./ui";
 
 const KINDS = ["Registration", "Anniversary", "Deadline", "Custom"];
 
@@ -92,6 +100,7 @@ export default function Calendar() {
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState("");
   const [detail, setDetail] = useState(null);
+  const formDirty = useDirty(form, Boolean(form));
 
   useEffect(() => {
     let live = true;
@@ -318,15 +327,13 @@ export default function Calendar() {
       </section>
 
       {form && (
-        <div className="modal-backdrop" onClick={() => setForm(null)}>
-          <section className="modal" onClick={(e) => e.stopPropagation()}>
-            <div className="modal-heading">
-              <div>
-                <h2>Add marking date</h2>
-                <p>Mark a date that matters for your office or a client.</p>
-              </div>
-              <button className="icon-btn" onClick={() => setForm(null)} aria-label="Close"><X /></button>
-            </div>
+        <Modal
+          open
+          onClose={() => setForm(null)}
+          title="Add marking date"
+          subtitle="Mark a date that matters for your office or a client."
+          dirty={formDirty}
+        >
             <form onSubmit={saveMark}>
               <div className="form-grid">
                 <label className="full-width">Title *
@@ -379,8 +386,7 @@ export default function Calendar() {
                 <button type="submit" className="primary-btn" disabled={saving}>{saving ? "Saving..." : "Save date"}</button>
               </div>
             </form>
-          </section>
-        </div>
+        </Modal>
       )}
 
       <DetailCard detail={detail} onClose={() => setDetail(null)} />

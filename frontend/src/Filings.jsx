@@ -1,11 +1,19 @@
 import { useCallback, useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import {
-  Plus, Pencil, Trash2, X, RefreshCw, CheckCircle2, AlertCircle,
-  ListChecks, Clock, AlertTriangle, CalendarDays,
+  Plus,
+  Pencil,
+  Trash2,
+  RefreshCw,
+  CheckCircle2,
+  ListChecks,
+  Clock,
+  AlertTriangle,
+  CalendarDays,
 } from "lucide-react";
 import api from "./api";
 import DetailCard from "./DetailCard";
+import { Modal, Pager, useDirty, usePaged, useToast } from "./ui";
 import { useAuth } from "./authContext";
 import { useConfirm } from "./confirmContext";
 
@@ -90,18 +98,17 @@ export default function Filings() {
   const [typeFilter, setTypeFilter] = useState("all");
   const [clientFilter, setClientFilter] = useState("all");
   const [periodFilter, setPeriodFilter] = useState("");
+  const [filingPage, setFilingPage] = useState(1);
+  const [filingSort, setFilingSort] = useState({ key: "due_date", dir: 1 });
   const [showForm, setShowForm] = useState(false);
   const [editingId, setEditingId] = useState(null);
   const [form, setForm] = useState(emptyForm);
   const [dueTouched, setDueTouched] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [toast, setToast] = useState(null);
   const [detail, setDetail] = useState(null);
+  const formDirty = useDirty(form, showForm);
 
-  const notify = useCallback((type, message) => {
-    setToast({ type, message });
-    setTimeout(() => setToast(null), 3500);
-  }, []);
+  const notify = useToast();
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -246,6 +253,24 @@ export default function Filings() {
     return true;
   });
 
+  useEffect(() => { setFilingPage(1); }, [clientFilter, statusFilter, typeFilter, periodFilter]);
+
+  const sortedVisible = [...visible].sort((a, b) => {
+    const { key, dir } = filingSort;
+    const val = (f) => {
+      if (key === "client_name") return clientById(f.client_id)?.client_name || "";
+      if (key === "status") return getState(f);
+      return String(f[key] || "");
+    };
+    return val(a).localeCompare(val(b)) * dir;
+  });
+  const pagedFilings = usePaged(sortedVisible, filingPage);
+  function toggleFilingSort(key) {
+    setFilingSort((cur) => (cur.key === key ? { key, dir: -cur.dir } : { key, dir: 1 }));
+    setFilingPage(1);
+  }
+  const filingSortInd = (key) => (filingSort.key === key ? <span className="sort-ind">{filingSort.dir > 0 ? "▲" : "▼"}</span> : null);
+
   const statCards = [
     { label: "Total filings", value: counts.total, note: "All returns tracked", icon: ListChecks, tone: "blue", card: "" },
     { label: "Pending", value: counts.pending, note: "Waiting to be filed", icon: Clock, tone: "orange", card: "c-gold" },
@@ -280,7 +305,7 @@ export default function Filings() {
             <h2>All filings</h2>
             <p>Filter by client, status, return type or period.</p>
           </div>
-          <button className="icon-btn" onClick={loadData} title="Refresh">
+          <button className="icon-btn" onClick={loadData} title="Refresh" aria-label="Refresh">
             <RefreshCw size={18} />
           </button>
         </div>
@@ -356,12 +381,12 @@ export default function Filings() {
               <table>
                 <thead>
                   <tr>
-                    <th>Client</th><th>Return</th><th>Period</th>
-                    <th>Due date</th><th>Status</th><th>ARN</th><th>Actions</th>
+                    <th className="sortable" onClick={() => toggleFilingSort("client_name")}>Client{filingSortInd("client_name")}</th><th className="sortable" onClick={() => toggleFilingSort("return_type")}>Return{filingSortInd("return_type")}</th><th className="sortable" onClick={() => toggleFilingSort("period")}>Period{filingSortInd("period")}</th>
+                    <th className="sortable" onClick={() => toggleFilingSort("due_date")}>Due date{filingSortInd("due_date")}</th><th className="sortable" onClick={() => toggleFilingSort("status")}>Status{filingSortInd("status")}</th><th>ARN</th><th>Actions</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {visible.map((f) => {
+                  {pagedFilings.rows.map((f) => {
                     const c = clientById(f.client_id);
                     const state = getState(f);
                     return (
@@ -407,15 +432,15 @@ export default function Filings() {
                         <td onClick={(e) => e.stopPropagation()}>
                           <div className="row-actions">
                             {state !== "Filed" && (
-                              <button className="icon-btn sm" title="Mark as filed" onClick={() => markFiled(f)}>
+                              <button className="icon-btn sm" title="Mark as filed" aria-label="Mark as filed" onClick={() => markFiled(f)}>
                                 <CheckCircle2 size={15} />
                               </button>
                             )}
-                            <button className="icon-btn sm" title="Edit" onClick={() => openEdit(f)}>
+                            <button className="icon-btn sm" title="Edit" aria-label="Edit" onClick={() => openEdit(f)}>
                               <Pencil size={15} />
                             </button>
                             {user.role === "Admin" && (
-                              <button className="icon-btn sm" title="Delete" onClick={() => removeFiling(f)}>
+                              <button className="icon-btn sm" title="Delete" aria-label="Delete" onClick={() => removeFiling(f)}>
                                 <Trash2 size={15} />
                               </button>
                             )}
@@ -427,23 +452,22 @@ export default function Filings() {
                 </tbody>
               </table>
             </div>
+            <Pager page={pagedFilings.page} totalPages={pagedFilings.totalPages} onChange={setFilingPage} />
             <p className="table-footer">
-              Showing {visible.length} of {filings.length} filings
+              Showing {pagedFilings.from}–{pagedFilings.to} of {visible.length} filings
             </p>
           </>
         )}
       </section>
 
       {showForm && (
-        <div className="modal-backdrop" onClick={() => setShowForm(false)}>
-          <section className="modal" onClick={(e) => e.stopPropagation()}>
-            <div className="modal-heading">
-              <div>
-                <h2>{editingId ? "Edit filing" : "Add new filing"}</h2>
-                <p>The due date fills in from the return and period. You can change it.</p>
-              </div>
-              <button className="icon-btn" onClick={() => setShowForm(false)} title="Close"><X /></button>
-            </div>
+        <Modal
+          open
+          onClose={() => setShowForm(false)}
+          title={editingId ? "Edit filing" : "Add new filing"}
+          subtitle="The due date fills in from the return and period. You can change it."
+          dirty={formDirty}
+        >
             <form onSubmit={save}>
               <div className="form-grid">
                 <label className="full-width">
@@ -526,15 +550,7 @@ export default function Filings() {
                 </button>
               </div>
             </form>
-          </section>
-        </div>
-      )}
-
-      {toast && (
-        <div className={`toast ${toast.type}`} role="status">
-          {toast.type === "success" ? <CheckCircle2 size={18} /> : <AlertCircle size={18} />}
-          {toast.message}
-        </div>
+        </Modal>
       )}
 
       <DetailCard detail={detail} onClose={() => setDetail(null)} />

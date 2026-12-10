@@ -1,10 +1,17 @@
 import { useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import {
-  Plus, Pencil, Trash2, X, AlertTriangle, Star, CheckCircle2, CalendarClock,
+  Plus,
+  Pencil,
+  Trash2,
+  AlertTriangle,
+  Star,
+  CheckCircle2,
+  CalendarClock,
 } from "lucide-react";
 import api from "./api";
 import DetailCard from "./DetailCard";
+import { Modal, SkeletonRows, useDirty, useToast } from "./ui";
 import { useConfirm } from "./confirmContext";
 
 const todayStr = () => new Date().toLocaleDateString("en-CA");
@@ -45,11 +52,13 @@ export default function Tasks() {
   const [editId, setEditId] = useState(null);
   const [error, setError] = useState("");
   const [generating, setGenerating] = useState(false);
-  const [notice, setNotice] = useState(null);
   const [detail, setDetail] = useState(null);
   const [postponeTask, setPostponeTask] = useState(null);
   const [postponeForm, setPostponeForm] = useState(null);
   const [postponeError, setPostponeError] = useState("");
+  const notify = useToast();
+  const formDirty = useDirty(form, Boolean(form));
+  const postponeDirty = useDirty(postponeForm, Boolean(postponeTask));
   const set = (k, v) => setForm((x) => ({ ...x, [k]: v }));
 
   async function load() {
@@ -75,15 +84,8 @@ export default function Tasks() {
     load();
   }, []);
 
-  useEffect(() => {
-    if (!notice) return;
-    const timer = setTimeout(() => setNotice(null), 6000);
-    return () => clearTimeout(timer);
-  }, [notice]);
-
   async function generateDeadlines() {
     setGenerating(true);
-    setNotice(null);
     setError("");
     try {
       const res = await api.post("/api/tasks/generate");
@@ -102,16 +104,14 @@ export default function Tasks() {
           ? `Checked ${checked} active service assignment${checked === 1 ? "" : "s"} — all deadlines are already up to date.`
           : "No client has an active service assigned yet. Add services to a client first.";
       }
-      setNotice({ type: "success", text });
+      notify("success", text);
       await load();
     } catch (err) {
       const detail = err.response?.data?.detail;
-      setNotice({
-        type: "error",
-        text: typeof detail === "string"
+      notify("error",
+        typeof detail === "string"
           ? detail
-          : "Could not generate deadline tasks. Check that the backend is running.",
-      });
+          : "Could not generate deadline tasks. Check that the backend is running.");
     } finally {
       setGenerating(false);
     }
@@ -267,7 +267,7 @@ export default function Tasks() {
       await load();
       const parts = [`Task postponed by ${r.data.days_postponed} day${r.data.days_postponed === 1 ? "" : "s"}.`];
       if (r.data.fee_updated) parts.push("Linked fee due date extended too.");
-      setNotice({ type: "success", text: parts.join(" ") });
+      notify("success", parts.join(" "));
     } catch (err) {
       const d = err.response?.data?.detail;
       setPostponeError(typeof d === "string" ? d : "Could not postpone the task.");
@@ -279,7 +279,7 @@ export default function Tasks() {
       <div className="page-actions-bar">
         <button
           className="secondary-btn"
-          title="Create tasks for every service deadline"
+          title="Create tasks for every service deadline" aria-label="Create tasks for every service deadline"
           disabled={generating}
           onClick={generateDeadlines}
         >
@@ -313,7 +313,7 @@ export default function Tasks() {
         {error && !form && <div className="login-error" role="alert" style={{ marginTop: 14 }}>{error}</div>}
 
         {loading ? (
-          <p className="task-empty">Loading tasks...</p>
+          <SkeletonRows count={4} />
         ) : shown.length === 0 ? (
           <p className="task-empty">
             {tab === "Focus" ? "Nothing due soon or overdue." : tab === "Today" ? "Nothing due today or overdue." : tab === "Upcoming" ? "No upcoming tasks." : "No completed tasks yet."}
@@ -365,10 +365,10 @@ export default function Tasks() {
                   {late && <span className="chip chip-red">Overdue</span>}
                   <div className="dx-actions" onClick={(e) => e.stopPropagation()}>
                     {!t.is_done && (
-                      <button className="icon-btn sm" title="Postpone task" onClick={() => openPostpone(t)}><CalendarClock size={15} /></button>
+                      <button className="icon-btn sm" title="Postpone task" aria-label="Postpone task" onClick={() => openPostpone(t)}><CalendarClock size={15} /></button>
                     )}
-                    <button className="icon-btn sm" title="Edit" onClick={() => openEdit(t)}><Pencil size={15} /></button>
-                    <button className="icon-btn sm" title="Delete" onClick={() => remove(t)}><Trash2 size={15} /></button>
+                    <button className="icon-btn sm" title="Edit" aria-label="Edit" onClick={() => openEdit(t)}><Pencil size={15} /></button>
+                    <button className="icon-btn sm" title="Delete" aria-label="Delete" onClick={() => remove(t)}><Trash2 size={15} /></button>
                   </div>
                 </li>
               );
@@ -378,12 +378,12 @@ export default function Tasks() {
       </section>
 
       {form && (
-        <div className="modal-backdrop" onClick={() => setForm(null)}>
-          <section className="modal" onClick={(e) => e.stopPropagation()}>
-            <div className="modal-heading">
-              <h2>{editId ? "Edit task" : "Add task"}</h2>
-              <button className="icon-btn" onClick={() => setForm(null)} title="Close"><X /></button>
-            </div>
+        <Modal
+          open
+          onClose={() => setForm(null)}
+          title={editId ? "Edit task" : "Add task"}
+          dirty={formDirty}
+        >
             <form onSubmit={save}>
               <div className="form-grid">
                 <label className="full-width">Task *
@@ -474,19 +474,16 @@ export default function Tasks() {
                 <button type="submit" className="primary-btn">Save</button>
               </div>
             </form>
-          </section>
-        </div>
+        </Modal>
       )}
       {postponeTask && postponeForm && (
-        <div className="modal-backdrop" onClick={() => setPostponeTask(null)}>
-          <section className="modal" onClick={(e) => e.stopPropagation()}>
-            <div className="modal-heading">
-              <div>
-                <h2>Postpone task</h2>
-                <p>{postponeTask.title}</p>
-              </div>
-              <button className="icon-btn" onClick={() => setPostponeTask(null)} title="Close"><X /></button>
-            </div>
+        <Modal
+          open
+          onClose={() => setPostponeTask(null)}
+          title="Postpone task"
+          subtitle={postponeTask.title}
+          dirty={postponeDirty}
+        >
             <form onSubmit={savePostpone}>
               <div className="form-grid">
                 <label>Current due date
@@ -511,14 +508,7 @@ export default function Tasks() {
                 <button type="submit" className="primary-btn">Postpone</button>
               </div>
             </form>
-          </section>
-        </div>
-      )}
-      {notice && (
-        <div className={`toast ${notice.type}`} role="status">
-          {notice.type === "success" ? <CheckCircle2 size={18} /> : <AlertTriangle size={18} />}
-          {notice.text}
-        </div>
+        </Modal>
       )}
 
       <DetailCard detail={detail} onClose={() => setDetail(null)} />

@@ -45,6 +45,7 @@ export default function ClientDetail() {
   const [docs, setDocs] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [tabSection, setTabSection] = useState("overview");
 
   useEffect(() => {
     let cancelled = false;
@@ -153,8 +154,7 @@ export default function ClientDetail() {
     <div className="page-content">
       <Link className="back-link" to="/clients"><ArrowLeft size={16} /> Back to clients</Link>
 
-      <header className="topbar" style={{ marginTop: 14 }}>
-        <div className="detail-head" style={{ margin: 0 }}>
+      <div className="detail-head" style={{ marginTop: 14 }}>
           <div className={`avatar av-${client.id % 5}`}>
             {(client.client_name || "?").charAt(0).toUpperCase()}
           </div>
@@ -167,8 +167,7 @@ export default function ClientDetail() {
               </span>
             </p>
           </div>
-        </div>
-      </header>
+      </div>
 
       {error && <div className="login-error" style={{ marginBottom: 18 }}>{error}</div>}
 
@@ -185,6 +184,13 @@ export default function ClientDetail() {
         ))}
       </section>
 
+      <div className="tabs" role="tablist" aria-label="Client sections">
+        <button role="tab" aria-selected={tabSection === "overview"} className={tabSection === "overview" ? "on" : ""} onClick={() => setTabSection("overview")}>Overview</button>
+        <button role="tab" aria-selected={tabSection === "filings"} className={tabSection === "filings" ? "on" : ""} onClick={() => setTabSection("filings")}>Filing history ({sorted.length})</button>
+        <button role="tab" aria-selected={tabSection === "documents"} className={tabSection === "documents" ? "on" : ""} onClick={() => setTabSection("documents")}>Documents ({docs.length})</button>
+      </div>
+
+      {tabSection === "overview" && (
       <section className="panel">
         <div className="panel-heading">
           <div><h2>Client details</h2><p>Business and contact information.</p></div>
@@ -198,7 +204,9 @@ export default function ClientDetail() {
           ))}
         </dl>
       </section>
+      )}
 
+      {tabSection === "filings" && (
       <section className="panel" style={{ marginTop: 24 }}>
         <div className="panel-heading">
           <div><h2>Filing history</h2><p>Latest due date first.</p></div>
@@ -234,7 +242,9 @@ export default function ClientDetail() {
           </div>
         )}
       </section>
+      )}
 
+      {tabSection === "documents" && (
       <section className="panel" style={{ marginTop: 24 }}>
         <div className="panel-heading">
           <div><h2>Documents</h2><p>Files stored for this client.</p></div>
@@ -265,7 +275,7 @@ export default function ClientDetail() {
                       <td>{fmtSize(d.size_bytes)}</td>
                       <td>{fmtDate(d.uploaded_at)}</td>
                       <td>
-                        <button className="icon-btn sm" title="Download" onClick={() => download(d)}>
+                        <button className="icon-btn sm" title="Download" aria-label="Download" onClick={() => download(d)}>
                           <Download size={15} />
                         </button>
                       </td>
@@ -277,6 +287,7 @@ export default function ClientDetail() {
           </div>
         )}
       </section>
+      )}
     </div>
   );
 }

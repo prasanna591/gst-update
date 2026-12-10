@@ -292,7 +292,7 @@ export default function NotificationBell() {
     <div className="bell-wrap" ref={wrap}>
       <button
         className="icon-btn bell"
-        title="Notifications"
+        title="Notifications" aria-label="Notifications"
         onClick={() => { setOpen(!open); if (!open) load(false); }}
       >
         <Bell size={17} />
@@ -307,8 +307,8 @@ export default function NotificationBell() {
               <small>{unread.length === 0 ? "All caught up" : `${unread.length} unread`}</small>
             </div>
             <div className="notif-head-actions">
-              <button className="notif-link" onClick={markAll} title="Mark all as read"><Check size={14} /> Read all</button>
-              <button className="notif-link" onClick={dismissAll} title="Dismiss all notifications"><Trash2 size={14} /> Clear</button>
+              <button className="notif-link" onClick={markAll} title="Mark all as read" aria-label="Mark all as read"><Check size={14} /> Read all</button>
+              <button className="notif-link" onClick={dismissAll} title="Dismiss all notifications" aria-label="Dismiss all notifications"><Trash2 size={14} /> Clear</button>
             </div>
           </div>
 
@@ -335,7 +335,7 @@ export default function NotificationBell() {
             <button className={prefs.popup ? "on" : ""} onClick={() => togglePref("popup")} title="Toggle pop-up alerts">
               <BellRing size={14} /> Popups
             </button>
-            <button onClick={sendTest} title="Send a test notification">
+            <button onClick={sendTest} title="Send a test notification" aria-label="Send a test notification">
               <BellRing size={14} /> Test
             </button>
           </div>
@@ -364,7 +364,7 @@ export default function NotificationBell() {
                     <button className="icon-btn sm" title={item.is_read ? "Mark unread" : "Mark read"} onClick={() => markRead(item, !item.is_read)}>
                       {item.is_read ? <Bell size={13} /> : <Check size={13} />}
                     </button>
-                    <button className="icon-btn sm danger" title="Dismiss notification" onClick={() => dismissItem(item)}><X size={13} /></button>
+                    <button className="icon-btn sm danger" title="Dismiss notification" aria-label="Dismiss notification" onClick={() => dismissItem(item)}><X size={13} /></button>
                     {!item.is_read && <span className="notif-dot" />}
                   </div>
                 </li>
@@ -389,7 +389,7 @@ export default function NotificationBell() {
                   <button onClick={() => dismissItem(item)}>Dismiss</button>
                 </div>
               </div>
-              <button className="icon-btn sm" title="Close" onClick={() => dismissPopup(item.id)}><X size={14} /></button>
+              <button className="icon-btn sm" title="Close" aria-label="Close" onClick={() => dismissPopup(item.id)}><X size={14} /></button>
             </article>
           ))}
         </div>,

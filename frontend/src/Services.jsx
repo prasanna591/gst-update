@@ -91,7 +91,7 @@ export default function Services() {
             <p>Set the service name, billing frequency and due day.</p>
           </div>
           {!editingId && (
-            <button className="icon-btn" title="Cancel" onClick={() => setForm({ name: "", frequency: "Monthly", due_day: 20, due_month: "", is_active: true })}>
+            <button className="icon-btn" title="Cancel" aria-label="Cancel" onClick={() => setForm({ name: "", frequency: "Monthly", due_day: 20, due_month: "", is_active: true })}>
               <X size={18} />
             </button>
           )}
@@ -190,8 +190,8 @@ export default function Services() {
                     <td><span className={`status-chip ${s.is_active === false ? "pending" : "paid"}`}>{s.is_active === false ? "Inactive" : "Active"}</span></td>
                     <td onClick={(e) => e.stopPropagation()}>
                       <div className="row-actions">
-                        <button className="icon-btn sm" title="Edit" onClick={() => edit(s)}><Pencil size={15} /></button>
-                        <button className="icon-btn sm danger" title="Delete" onClick={() => remove(s.id)}><Trash2 size={15} /></button>
+                        <button className="icon-btn sm" title="Edit" aria-label="Edit" onClick={() => edit(s)}><Pencil size={15} /></button>
+                        <button className="icon-btn sm danger" title="Delete" aria-label="Delete" onClick={() => remove(s.id)}><Trash2 size={15} /></button>
                       </div>
                     </td>
                   </tr>

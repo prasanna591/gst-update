@@ -1,11 +1,21 @@
 import { useEffect, useState } from "react";
 import {
-  Users, RefreshCw, AlertCircle, KeyRound, X, CheckCircle2, Search,
-  ShieldCheck, UserCheck, UserX, Ban, RotateCcw, Plus,
+  Users,
+  RefreshCw,
+  AlertCircle,
+  KeyRound,
+  Search,
+  ShieldCheck,
+  UserCheck,
+  UserX,
+  Ban,
+  RotateCcw,
+  Plus,
 } from "lucide-react";
 import api from "./api";
 import DetailCard from "./DetailCard";
 import { FEATURES, describeFeatures } from "./features";
+import { Modal, SkeletonRows, useDirty, useToast } from "./ui";
 import { useAuth } from "./authContext";
 
 function FeatureChecklist({ value, onChange }) {
@@ -43,7 +53,6 @@ export default function UsersPage() {
   const [users, setUsers] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-  const [toast, setToast] = useState(null);
   const [search, setSearch] = useState("");
   const [target, setTarget] = useState(null);
   const [pw, setPw] = useState("");
@@ -70,10 +79,9 @@ export default function UsersPage() {
   }
   useEffect(() => { load(); }, []);
 
-  function notify(type, message) {
-    setToast({ type, message });
-    setTimeout(() => setToast(null), 3500);
-  }
+  const notify = useToast();
+  const addDirty = useDirty(newUser, addOpen);
+  const featDirty = useDirty(featValue, Boolean(featTarget));
 
   async function submitReset(e) {
     e.preventDefault();
@@ -189,10 +197,10 @@ export default function UsersPage() {
             <Search size={18} />
             <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search by name or email..." />
           </div>
-          <button className="icon-btn" onClick={load} title="Refresh"><RefreshCw size={18} /></button>
+          <button className="icon-btn" onClick={load} title="Refresh" aria-label="Refresh"><RefreshCw size={18} /></button>
         </div>
 
-        {loading ? <p className="task-empty">Loading users...</p>
+        {loading ? <SkeletonRows count={4} />
           : error ? <p role="alert"><AlertCircle size={17} /> {error}</p>
           : shown.length === 0 ? (
             <div className="empty-state">
@@ -265,15 +273,13 @@ export default function UsersPage() {
       </section>
 
       {target && (
-        <div className="modal-backdrop" onClick={() => setTarget(null)}>
-          <section className="modal" onClick={(e) => e.stopPropagation()}>
-            <div className="modal-heading">
-              <div>
-                <h2>Reset password</h2>
-                <p>Set a new password for {target.full_name} ({target.email}).</p>
-              </div>
-              <button className="icon-btn" onClick={() => setTarget(null)} title="Close"><X /></button>
-            </div>
+        <Modal
+          open
+          onClose={() => setTarget(null)}
+          title="Reset password"
+          subtitle={`Set a new password for ${target.full_name} (${target.email}).`}
+          dirty={pw.length > 0}
+        >
             <form onSubmit={submitReset}>
               <div className="form-grid">
                 <label className="full-width">
@@ -287,20 +293,17 @@ export default function UsersPage() {
                 <button type="submit" className="primary-btn" disabled={busy}>{busy ? "Saving..." : "Change password"}</button>
               </div>
             </form>
-          </section>
-        </div>
+        </Modal>
       )}
 
       {addOpen && (
-        <div className="modal-backdrop" onClick={() => setAddOpen(false)}>
-          <section className="modal" onClick={(e) => e.stopPropagation()}>
-            <div className="modal-heading">
-              <div>
-                <h2>Add user</h2>
-                <p>Create a sign-in account for a team member.</p>
-              </div>
-              <button className="icon-btn" onClick={() => setAddOpen(false)} title="Close"><X /></button>
-            </div>
+        <Modal
+          open
+          onClose={() => setAddOpen(false)}
+          title="Add user"
+          subtitle="Create a sign-in account for a team member."
+          dirty={addDirty}
+        >
             <form onSubmit={submitCreate}>
               <div className="form-grid">
                 <label className="full-width">
@@ -339,20 +342,17 @@ export default function UsersPage() {
                 <button type="submit" className="primary-btn" disabled={busy}>{busy ? "Creating..." : "Create user"}</button>
               </div>
             </form>
-          </section>
-        </div>
+        </Modal>
       )}
 
       {featTarget && (
-        <div className="modal-backdrop" onClick={() => setFeatTarget(null)}>
-          <section className="modal" onClick={(e) => e.stopPropagation()}>
-            <div className="modal-heading">
-              <div>
-                <h2>Staff features</h2>
-                <p>Choose which areas {featTarget.full_name} can use. Takes effect on their next sign-in and syncs to your other laptops.</p>
-              </div>
-              <button className="icon-btn" onClick={() => setFeatTarget(null)} title="Close"><X /></button>
-            </div>
+        <Modal
+          open
+          onClose={() => setFeatTarget(null)}
+          title="Staff features"
+          subtitle={`Choose which areas ${featTarget.full_name} can use. Takes effect on their next sign-in and syncs to your other laptops.`}
+          dirty={featDirty}
+        >
             <form onSubmit={saveFeatures}>
               <FeatureChecklist value={featValue} onChange={setFeatValue} />
               {modalError && <p role="alert" style={{ color: "#b91c1c" }}>{modalError}</p>}
@@ -361,15 +361,7 @@ export default function UsersPage() {
                 <button type="submit" className="primary-btn" disabled={busy}>{busy ? "Saving..." : "Save features"}</button>
               </div>
             </form>
-          </section>
-        </div>
-      )}
-
-      {toast && (
-        <div className={`toast ${toast.type}`} role="status">
-          {toast.type === "success" ? <CheckCircle2 size={18} /> : <AlertCircle size={18} />}
-          {toast.message}
-        </div>
+        </Modal>
       )}
 
       <DetailCard detail={detail} onClose={() => setDetail(null)} />

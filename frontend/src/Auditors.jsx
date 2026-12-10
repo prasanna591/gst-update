@@ -1,8 +1,15 @@
 import { useCallback, useEffect, useState } from "react";
 import {
-  Plus, Search, Pencil, X, RefreshCw, UserCheck, CheckCircle2, AlertCircle, IndianRupee, Trash2,
+  Plus,
+  Search,
+  Pencil,
+  RefreshCw,
+  UserCheck,
+  IndianRupee,
+  Trash2,
 } from "lucide-react";
 import api from "./api";
+import { Modal, useDirty, useToast } from "./ui";
 import { useConfirm } from "./confirmContext";
 import DetailCard from "./DetailCard";
 
@@ -21,17 +28,15 @@ export default function Auditors() {
   const [editingId, setEditingId] = useState(null);
   const [form, setForm] = useState(emptyForm);
   const [saving, setSaving] = useState(false);
-  const [toast, setToast] = useState(null);
   const [detail, setDetail] = useState(null);
   const [paying, setPaying] = useState(null);
   const [payments, setPayments] = useState([]);
   const [payForm, setPayForm] = useState({ amount: "", payment_date: new Date().toLocaleDateString("en-CA"), method: "Cash", reference: "", notes: "" });
   const [paySaving, setPaySaving] = useState(false);
 
-  const notify = useCallback((type, message) => {
-    setToast({ type, message });
-    setTimeout(() => setToast(null), 3500);
-  }, []);
+  const notify = useToast();
+  const formDirty = useDirty(form, showForm);
+  const payDirty = useDirty(payForm, Boolean(paying));
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -173,7 +178,7 @@ export default function Auditors() {
             <h2>All auditors</h2>
             <p>Search by name, firm, qualification, membership number or phone.</p>
           </div>
-          <button className="icon-btn" onClick={loadData} title="Refresh">
+          <button className="icon-btn" onClick={loadData} title="Refresh" aria-label="Refresh">
             <RefreshCw size={18} />
           </button>
         </div>
@@ -270,10 +275,10 @@ export default function Auditors() {
                       </td>
                       <td onClick={(e) => e.stopPropagation()}>
                         <div className="row-actions">
-                          <button className="icon-btn sm" title="Record payment" onClick={() => openPayments(a)}>
+                          <button className="icon-btn sm" title="Record payment" aria-label="Record payment" onClick={() => openPayments(a)}>
                             <IndianRupee size={15} />
                           </button>
-                          <button className="icon-btn sm" title="Edit" onClick={() => openEdit(a)}>
+                          <button className="icon-btn sm" title="Edit" aria-label="Edit" onClick={() => openEdit(a)}>
                             <Pencil size={15} />
                           </button>
                         </div>
@@ -291,15 +296,13 @@ export default function Auditors() {
       </section>
 
       {showForm && (
-        <div className="modal-backdrop" onClick={() => setShowForm(false)}>
-          <section className="modal" onClick={(e) => e.stopPropagation()}>
-            <div className="modal-heading">
-              <div>
-                <h2>{editingId ? "Edit auditor" : "Add new auditor"}</h2>
-                <p>Enter the auditor's professional details.</p>
-              </div>
-              <button className="icon-btn" onClick={() => setShowForm(false)} title="Close"><X /></button>
-            </div>
+        <Modal
+          open
+          onClose={() => setShowForm(false)}
+          title={editingId ? "Edit auditor" : "Add new auditor"}
+          subtitle="Enter the auditor's professional details."
+          dirty={formDirty}
+        >
             <form onSubmit={save}>
               <div className="form-grid">
                 {[
@@ -345,27 +348,17 @@ export default function Auditors() {
                 </button>
               </div>
             </form>
-          </section>
-        </div>
-      )}
-
-      {toast && (
-        <div className={`toast ${toast.type}`} role="status">
-          {toast.type === "success" ? <CheckCircle2 size={18} /> : <AlertCircle size={18} />}
-          {toast.message}
-        </div>
+        </Modal>
       )}
 
       {paying && (
-        <div className="modal-backdrop" onClick={() => setPaying(null)}>
-          <section className="modal" onClick={(e) => e.stopPropagation()}>
-            <div className="modal-heading">
-              <div>
-                <h2>Payments to {paying.name}</h2>
-                <p>Record auditor fee payments. Saved payments are counted as expenses.</p>
-              </div>
-              <button className="icon-btn" onClick={() => setPaying(null)} title="Close"><X /></button>
-            </div>
+        <Modal
+          open
+          onClose={() => setPaying(null)}
+          title={`Payments to ${paying.name}`}
+          subtitle="Record auditor fee payments. Saved payments are counted as expenses."
+          dirty={payDirty}
+        >
             <form onSubmit={savePayment}>
               <div className="form-grid">
                 <label>Amount (INR) * <input required type="number" min="0.01" step="0.01" value={payForm.amount} onChange={(e) => setPayForm({ ...payForm, amount: e.target.value })} /></label>
@@ -392,15 +385,14 @@ export default function Auditors() {
                     <tbody>{payments.map((p) => (
                       <tr key={p.id}>
                         <td>{fmt(p.payment_date)}</td><td className="money">{inr(p.amount)}</td><td>{p.method}</td><td>{p.reference || "—"}</td>
-                        <td><button className="icon-btn sm danger" title="Delete" onClick={() => deletePayment(p.id)}><Trash2 size={15} /></button></td>
+                        <td><button className="icon-btn sm danger" title="Delete" aria-label="Delete" onClick={() => deletePayment(p.id)}><Trash2 size={15} /></button></td>
                       </tr>
                     ))}</tbody>
                   </table>
                 </div>
               )}
             </div>
-          </section>
-        </div>
+        </Modal>
       )}
 
       <DetailCard detail={detail} onClose={() => setDetail(null)} />

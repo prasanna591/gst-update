@@ -1,8 +1,9 @@
 ﻿import { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { IndianRupee, TrendingUp, TrendingDown, Wallet, Plus, Pencil, Trash2, X, RefreshCw, CheckCircle2, AlertCircle, Download, BarChart3, Search } from "lucide-react";
+import { IndianRupee, TrendingUp, TrendingDown, Wallet, Plus, Pencil, Trash2, RefreshCw, Download, BarChart3, Search } from "lucide-react";
 import api from "./api";
 import { downloadXlsx } from "./excel";
+import { Modal, useDirty, useToast } from "./ui";
 import { useConfirm } from "./confirmContext";
 
 const CATEGORIES = ["Auditor fee", "Rent", "Salary", "Utilities", "Software", "Office supplies", "Travel", "Tax/Govt", "Marketing", "Maintenance", "Other"];
@@ -97,12 +98,12 @@ export default function Accounts() {
   const [form, setForm] = useState(null);
   const [editId, setEditId] = useState(null);
   const [saving, setSaving] = useState(false);
-  const [toast, setToast] = useState(null);
   const [preset, setPreset] = useState("thisMonth");
   const [search, setSearch] = useState("");
   const [filters, setFilters] = useState(() => ({ ...presetRange("thisMonth"), category: "" }));
+  const formDirty = useDirty(form, Boolean(form));
 
-  const notify = useCallback((type, message) => { setToast({ type, message }); setTimeout(() => setToast(null), 3500); }, []);
+  const notify = useToast();
   const load = useCallback(async () => {
     setLoading(true);
     try {
@@ -260,7 +261,7 @@ export default function Accounts() {
         <button className="secondary-btn" onClick={() => navigate("/reports", { state: { section: "financial" } })}><BarChart3 size={16} /> Financial report</button>
         <button className="secondary-btn" onClick={downloadCsv} disabled={loading}><Download size={16} /> Download CSV</button>
         <button className="secondary-btn" onClick={downloadExcel} disabled={loading}><Download size={16} /> Download Excel</button>
-        <button className="icon-btn" onClick={load} title="Refresh"><RefreshCw size={18} /></button>
+        <button className="icon-btn" onClick={load} title="Refresh" aria-label="Refresh"><RefreshCw size={18} /></button>
         <button className="primary-btn" onClick={openNew}><Plus size={18} /> Add expense</button>
       </div>
 
@@ -408,8 +409,8 @@ export default function Accounts() {
                     <td>{row.method}</td>
                     <td className="money">{inr(row.amount)}</td>
                     <td><div className="row-actions">
-                      <button className="icon-btn sm" title="Edit" onClick={() => openEdit(row)}><Pencil size={15} /></button>
-                      <button className="icon-btn sm danger" title="Delete" onClick={() => remove(row)}><Trash2 size={15} /></button>
+                      <button className="icon-btn sm" title="Edit" aria-label="Edit" onClick={() => openEdit(row)}><Pencil size={15} /></button>
+                      <button className="icon-btn sm danger" title="Delete" aria-label="Delete" onClick={() => remove(row)}><Trash2 size={15} /></button>
                     </div></td>
                   </tr>
                 ))}
@@ -421,9 +422,13 @@ export default function Accounts() {
       </section>
 
       {form && (
-        <div className="modal-backdrop" onClick={() => setForm(null)}>
-          <section className="modal" onClick={(e) => e.stopPropagation()}>
-            <div className="modal-heading"><div><h2>{editId ? "Edit expense" : "Add expense"}</h2><p>Record any business expense, including auditor fees.</p></div><button className="icon-btn" onClick={() => setForm(null)}><X /></button></div>
+        <Modal
+          open
+          onClose={() => setForm(null)}
+          title={editId ? "Edit expense" : "Add expense"}
+          subtitle="Record any business expense, including auditor fees."
+          dirty={formDirty}
+        >
             <form onSubmit={save}>
               <div className="form-grid">
                 <label>Category
@@ -447,11 +452,8 @@ export default function Accounts() {
                 <button type="submit" className="primary-btn" disabled={saving}>{saving ? "Saving..." : "Save expense"}</button>
               </div>
             </form>
-          </section>
-        </div>
+        </Modal>
       )}
-
-      {toast && <div className={`toast ${toast.type}`} role="status">{toast.type === "success" ? <CheckCircle2 size={18} /> : <AlertCircle size={18} />}{toast.message}</div>}
     </div>
   );
 }

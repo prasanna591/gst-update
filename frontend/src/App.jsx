@@ -21,13 +21,35 @@ import Reports from "./Reports";
 import Accounts from "./Accounts";
 import Calendar from "./Calendar";
 import { featureForPath, userCan } from "./features";
+import { Modal, Pager, useDirty, usePaged, useToast } from "./ui";
 import { useAuth } from "./authContext";
 import { useConfirm } from "./confirmContext";
 import { useBranding } from "./brandingContext";
 import {
-  Users, Search, Plus, LayoutDashboard, FileText, CalendarDays, IndianRupee, ListChecks, Gift, ReceiptText,
-  Settings, RefreshCw, X, Pencil, Eye, CheckCircle2, AlertCircle, UserCheck, LogOut, ShieldCheck, Menu,
-  Briefcase, BarChart3, Trash2, Mail, Phone,
+  Users,
+  Search,
+  Plus,
+  LayoutDashboard,
+  FileText,
+  CalendarDays,
+  IndianRupee,
+  ListChecks,
+  Gift,
+  ReceiptText,
+  Settings,
+  RefreshCw,
+  X,
+  Pencil,
+  Eye,
+  UserCheck,
+  LogOut,
+  ShieldCheck,
+  Menu,
+  Briefcase,
+  BarChart3,
+  Trash2,
+  Mail,
+  Phone,
 } from "lucide-react";
 import api from "./api";
 import "./App.css";
@@ -96,20 +118,19 @@ export default function App() {
   const [editingId, setEditingId] = useState(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
-  const [toast, setToast] = useState(null);
   const [form, setForm] = useState(emptyForm);
   const [statusFilter, setStatusFilter] = useState("all");
   const [auditors, setAuditors] = useState([]);
   const [services, setServices] = useState([]);
   const [auditorFilter, setAuditorFilter] = useState("all");
+  const [clientPage, setClientPage] = useState(1);
+  const [clientSort, setClientSort] = useState({ key: "client_name", dir: 1 });
   const [pendingFilings, setPendingFilings] = useState(null);
   const [docCount, setDocCount] = useState(null);
   const [selectedClients, setSelectedClients] = useState([]);
 
-  const notify = useCallback((type, message) => {
-    setToast({ type, message });
-    setTimeout(() => setToast(null), 3500);
-  }, []);
+  const notify = useToast();
+  const formDirty = useDirty(form, showForm);
 
   const loadClients = useCallback(async () => {
     setLoading(true);
@@ -281,6 +302,21 @@ export default function App() {
       (auditorFilter === "none" ? !c.auditor_id : String(c.auditor_id) === auditorFilter);
     return matchesSearch && matchesStatus && matchesAuditor;
   });
+
+  useEffect(() => { setClientPage(1); }, [search, statusFilter, auditorFilter]);
+
+  const sortedClients = [...filteredClients].sort((a, b) => {
+    const { key, dir } = clientSort;
+    const av = key === "is_active" ? (a.is_active ? 1 : 0) : String(a[key] || "");
+    const bv = key === "is_active" ? (b.is_active ? 1 : 0) : String(b[key] || "");
+    return (typeof av === "number" ? av - bv : av.localeCompare(bv)) * dir;
+  });
+  const pagedClients = usePaged(sortedClients, clientPage);
+  function toggleClientSort(key) {
+    setClientSort((cur) => (cur.key === key ? { key, dir: -cur.dir } : { key, dir: 1 }));
+    setClientPage(1);
+  }
+  const clientSortInd = (key) => (clientSort.key === key ? <span className="sort-ind">{clientSort.dir > 0 ? "▲" : "▼"}</span> : null);
 
   function toggleClientSelect(id) {
     setSelectedClients((prev) => prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]);
@@ -505,7 +541,7 @@ export default function App() {
               <h2>All clients</h2>
               <p>Search by name, GSTIN, PAN, phone or email.</p>
             </div>
-            <button className="icon-btn" onClick={loadClients} title="Refresh">
+            <button className="icon-btn" onClick={loadClients} title="Refresh" aria-label="Refresh">
               <RefreshCw size={18} />
             </button>
           </div>
@@ -580,12 +616,16 @@ export default function App() {
                   <thead>
                     <tr>
                       <th>{user?.role === "Admin" && <input type="checkbox" checked={allClientsSelected} onChange={toggleAllClients} title="Select all" />}</th>
-                      <th>Client</th><th>Business</th><th>Services</th><th>GSTIN</th>
-                      <th>Phone</th><th>Email</th><th>Auditor</th><th>Status</th><th>Actions</th>
+                      <th className="sortable" onClick={() => toggleClientSort("client_name")}>Client{clientSortInd("client_name")}</th>
+                      <th className="sortable" onClick={() => toggleClientSort("business_name")}>Business{clientSortInd("business_name")}</th>
+                      <th>Services</th><th>GSTIN</th>
+                      <th>Phone</th><th>Email</th><th>Auditor</th>
+                      <th className="sortable" onClick={() => toggleClientSort("is_active")}>Status{clientSortInd("is_active")}</th>
+                      <th>Actions</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {filteredClients.map((client) => (
+                    {pagedClients.rows.map((client) => (
                       <tr key={client.id} className="clickable-row" onClick={() => setViewClient(client)}>
                         <td onClick={(e) => e.stopPropagation()}>{user?.role === "Admin" && (
                           <input type="checkbox" checked={selectedClients.includes(client.id)} onChange={() => toggleClientSelect(client.id)} title="Select client" />
@@ -626,14 +666,14 @@ export default function App() {
                         </td>
                         <td onClick={(e) => e.stopPropagation()}>
                           <div className="row-actions">
-                            <button className="icon-btn sm" title="View" onClick={() => setViewClient(client)}>
+                            <button className="icon-btn sm" title="View" aria-label="View" onClick={() => setViewClient(client)}>
                               <Eye size={15} />
                             </button>
-                            <button className="icon-btn sm" title="Edit" onClick={() => openEditForm(client)}>
+                            <button className="icon-btn sm" title="Edit" aria-label="Edit" onClick={() => openEditForm(client)}>
                               <Pencil size={15} />
                             </button>
                             {user?.role === "Admin" && client.is_active && (
-                              <button className="icon-btn sm danger" title="Deactivate" onClick={() => deactivateClient(client)}>
+                              <button className="icon-btn sm danger" title="Deactivate" aria-label="Deactivate" onClick={() => deactivateClient(client)}>
                                 <Trash2 size={15} />
                               </button>
                             )}
@@ -644,8 +684,9 @@ export default function App() {
                   </tbody>
                 </table>
               </div>
+              <Pager page={pagedClients.page} totalPages={pagedClients.totalPages} onChange={setClientPage} />
               <p className="table-footer">
-                Showing {filteredClients.length} of {clients.length} clients
+                Showing {pagedClients.from || 0}–{pagedClients.to} of {filteredClients.length} clients
               </p>
             </>
           )}
@@ -666,15 +707,13 @@ export default function App() {
 
       {/* Add / Edit modal */}
       {showForm && (
-        <div className="modal-backdrop" onClick={() => setShowForm(false)}>
-          <section className="modal" onClick={(e) => e.stopPropagation()}>
-            <div className="modal-heading">
-              <div>
-                <h2>{editingId ? "Edit client" : "Add new client"}</h2>
-                <p>Enter the client's business details.</p>
-              </div>
-              <button className="icon-btn" onClick={() => setShowForm(false)} title="Close"><X /></button>
-            </div>
+        <Modal
+          open
+          onClose={() => setShowForm(false)}
+          title={editingId ? "Edit client" : "Add new client"}
+          subtitle="Enter the client's business details."
+          dirty={formDirty}
+        >
             <form onSubmit={saveClient}>
               <div className="form-grid">
                 {[
@@ -804,18 +843,16 @@ export default function App() {
                 </button>
               </div>
             </form>
-          </section>
-        </div>
+        </Modal>
       )}
 
       {/* View modal */}
       {viewClient && (
-        <div className="modal-backdrop" onClick={() => setViewClient(null)}>
-          <section className="modal" onClick={(e) => e.stopPropagation()}>
-            <div className="modal-heading">
-              <h2>Client details</h2>
-              <button className="icon-btn" onClick={() => setViewClient(null)} title="Close"><X /></button>
-            </div>
+        <Modal
+          open
+          onClose={() => setViewClient(null)}
+          title="Client details"
+        >
             <div className="detail-head">
               <div className={`avatar av-${viewClient.id % 5}`}>
                 {(viewClient.client_name || "?").charAt(0).toUpperCase()}
@@ -847,19 +884,18 @@ export default function App() {
                 <Pencil size={16} /> Edit client
               </button>
             </div>
-          </section>
-        </div>
+        </Modal>
       )}
 
       </main>
 
       {logoutConfirm && (
-        <div className="modal-backdrop" onClick={() => setLogoutConfirm(false)}>
-          <section className="modal confirm-modal" onClick={(e) => e.stopPropagation()}>
-            <div className="modal-heading">
-              <h2><AlertCircle size={18} /> Sign out?</h2>
-              <button className="icon-btn" onClick={() => setLogoutConfirm(false)} title="Close"><X /></button>
-            </div>
+        <Modal
+          open
+          onClose={() => setLogoutConfirm(false)}
+          title="Sign out?"
+          className="confirm-modal"
+        >
             <p className="settings-hint">You will need to sign in again to continue using GST Office.</p>
             <div className="modal-actions">
               <button className="secondary-btn" onClick={() => setLogoutConfirm(false)}>Cancel</button>
@@ -867,15 +903,7 @@ export default function App() {
                 <LogOut size={15} /> Sign out
               </button>
             </div>
-          </section>
-        </div>
-      )}
-
-      {toast && (
-        <div className={`toast ${toast.type}`} role="status">
-          {toast.type === "success" ? <CheckCircle2 size={18} /> : <AlertCircle size={18} />}
-          {toast.message}
-        </div>
+        </Modal>
       )}
     </div>
   );

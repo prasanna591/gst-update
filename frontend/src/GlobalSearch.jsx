@@ -1,32 +1,62 @@
 import { useState, useEffect, useRef, useCallback } from "react";
 import { useNavigate } from "react-router-dom";
-import { Search, X, User, FileText, IndianRupee } from "lucide-react";
+import { Search, X, User, FileText, IndianRupee, ArrowUpRight } from "lucide-react";
 import api from "./api";
+import { useAuth } from "./authContext";
+import { featureForPath, userCan } from "./features";
 import "./App.css";
 
 const ICONS = { client: User, filing: FileText, fee: IndianRupee };
 
+const ACTIONS = [
+  { label: "Go to Dashboard", to: "/" },
+  { label: "Clients — all clients", to: "/clients" },
+  { label: "Add client", to: "/clients" },
+  { label: "GST filings", to: "/filings" },
+  { label: "Fees & payments", to: "/fees" },
+  { label: "Add fee", to: "/fees" },
+  { label: "Invoices", to: "/invoices" },
+  { label: "Tasks", to: "/tasks" },
+  { label: "Calendar", to: "/calendar" },
+  { label: "Important dates & festivals", to: "/dates" },
+  { label: "Income & expense", to: "/accounts" },
+  { label: "Financial report", to: "/reports", state: { section: "financial" } },
+  { label: "Reports", to: "/reports" },
+  { label: "Documents", to: "/documents" },
+  { label: "Auditors", to: "/auditors" },
+  { label: "Services", to: "/services" },
+  { label: "Settings", to: "/settings" },
+  { label: "User management", to: "/users", adminOnly: true },
+];
+
 export default function GlobalSearch() {
   const navigate = useNavigate();
+  const { user } = useAuth();
   const [query, setQuery] = useState("");
   const [results, setResults] = useState([]);
   const [open, setOpen] = useState(false);
   const inputRef = useRef(null);
 
-  const search = useCallback(async (q) => {
-    if (!q.trim()) {
+  const q = query.trim().toLowerCase();
+  const actionMatches = q
+    ? ACTIONS.filter((a) => a.label.toLowerCase().includes(q)
+      && (a.adminOnly ? user?.role === "Admin" : userCan(user, featureForPath(a.to))))
+    : [];
+
+  const search = useCallback(async (term) => {
+    if (!term.trim()) {
       setResults([]);
       setOpen(false);
       return;
     }
     try {
-      const r = await api.get("/api/search", { params: { q } });
+      const r = await api.get("/api/search", { params: { q: term } });
       const matched = r.data?.results || [];
       setResults(matched);
-      setOpen(matched.length > 0);
+      setOpen(true);
     } catch {
       setResults([]);
-      setOpen(false);
+      setOpen(true);
     }
   }, []);
 
@@ -67,16 +97,38 @@ export default function GlobalSearch() {
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           onKeyDown={(e) => { if (e.key === "Escape") { setOpen(false); e.currentTarget.blur(); } }}
-          onFocus={() => { if (query.trim()) setOpen(results.length > 0); }}
+          onFocus={() => { if (query.trim()) setOpen(true); }}
         />
+        {!query.trim() && <span className="gs-kbd">Ctrl+K</span>}
         {query.trim() && (
           <button className="gs-clear" onClick={() => { setQuery(""); setResults([]); setOpen(false); }}>
             <X size={12} />
           </button>
         )}
       </div>
-      {open && results.length > 0 && (
+      {open && (results.length > 0 || actionMatches.length > 0) && (
         <div className="gs-dropdown">
+          {actionMatches.length > 0 && (
+            <>
+              <div className="gs-actions-label">Actions</div>
+              {actionMatches.map((action) => (
+                <button
+                  key={action.label}
+                  className="gs-item"
+                  onClick={() => {
+                    setQuery("");
+                    setResults([]);
+                    setOpen(false);
+                    navigate(action.to, action.state ? { state: action.state } : undefined);
+                  }}
+                >
+                  <ArrowUpRight size={14} style={{ marginRight: 8, color: "#64748b" }} />
+                  <span>{action.label}</span>
+                </button>
+              ))}
+              {results.length > 0 && <div className="gs-actions-label">Records</div>}
+            </>
+          )}
           {results.map((item) => {
             const Icon = ICONS[item.type] || User;
             return (

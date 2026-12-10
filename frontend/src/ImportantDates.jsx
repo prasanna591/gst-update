@@ -1,11 +1,26 @@
 import { useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import {
-  Plus, Pencil, Trash2, X, Cake, Building2, Sparkles, AlarmClock, Bell, MessageCircle,
-  CalendarDays, CalendarClock, CalendarRange, Search, Copy, Check, Users,
+  Plus,
+  Pencil,
+  Trash2,
+  Cake,
+  Building2,
+  Sparkles,
+  AlarmClock,
+  Bell,
+  MessageCircle,
+  CalendarDays,
+  CalendarClock,
+  CalendarRange,
+  Search,
+  Copy,
+  Check,
+  Users,
 } from "lucide-react";
 import api, { apiErrorMessage } from "./api";
 import DetailCard from "./DetailCard";
+import { Modal, useDirty } from "./ui";
 import { useConfirm } from "./confirmContext";
 
 const KINDS = ["Registration", "Company Start", "Anniversary", "Deadline", "Custom"];
@@ -81,6 +96,8 @@ export default function ImportantDates() {
   const [copiedKey, setCopiedKey] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
+  const formDirty = useDirty(form, Boolean(form));
+  const wishDirty = useDirty(wish, Boolean(wish));
 
   const set = (k, v) => setForm((x) => ({ ...x, [k]: v }));
 
@@ -332,8 +349,8 @@ export default function ImportantDates() {
                           )}
                           {i.source === "custom" ? (
                             <>
-                              <button className="icon-btn sm" title="Edit" onClick={() => openEdit(i)}><Pencil size={15} /></button>
-                              <button className="icon-btn sm" title="Delete" onClick={() => remove(i)}><Trash2 size={15} /></button>
+                              <button className="icon-btn sm" title="Edit" aria-label="Edit" onClick={() => openEdit(i)}><Pencil size={15} /></button>
+                              <button className="icon-btn sm" title="Delete" aria-label="Delete" onClick={() => remove(i)}><Trash2 size={15} /></button>
                             </>
                           ) : !i.client_id ? <span className="muted">Automatic</span> : null}
                         </div>
@@ -350,15 +367,13 @@ export default function ImportantDates() {
       </section>
 
       {form && (
-        <div className="modal-backdrop" onClick={() => setForm(null)}>
-          <section className="modal" onClick={(e) => e.stopPropagation()}>
-            <div className="modal-heading">
-              <div>
-                <h2>{editId ? "Edit date" : "Add important date"}</h2>
-                <p>You will be reminded before this date.</p>
-              </div>
-              <button className="icon-btn" onClick={() => setForm(null)}><X /></button>
-            </div>
+        <Modal
+          open
+          onClose={() => setForm(null)}
+          title={editId ? "Edit date" : "Add important date"}
+          subtitle="You will be reminded before this date."
+          dirty={formDirty}
+        >
             <form onSubmit={save}>
               <div className="form-grid">
                 <label className="full-width">What *
@@ -402,24 +417,20 @@ export default function ImportantDates() {
                 <button type="submit" className="primary-btn">Save</button>
               </div>
             </form>
-          </section>
-        </div>
+        </Modal>
       )}
 
       {wish && (
-        <div className="modal-backdrop" onClick={() => setWish(null)}>
-          <section className="modal wish-modal" onClick={(e) => e.stopPropagation()}>
-            <div className="modal-heading">
-              <div>
-                <h2>{wish.group ? `Send ${wish.group.festival} wish` : wishLabel(wish.item)}</h2>
-                <p>
-                  {wish.group
-                    ? `WhatsApp will open its chat picker — choose the ${wish.group.religion} client group or broadcast list.`
-                    : `To ${wish.item.client_name} (${wish.item.phone || "no phone number"})`}
-                </p>
-              </div>
-              <button className="icon-btn" onClick={() => setWish(null)} aria-label="Close"><X /></button>
-            </div>
+        <Modal
+          open
+          onClose={() => setWish(null)}
+          title={wish.group ? `Send ${wish.group.festival} wish` : wishLabel(wish.item)}
+          subtitle={wish.group
+            ? `WhatsApp will open its chat picker — choose the ${wish.group.religion} client group or broadcast list.`
+            : `To ${wish.item.client_name} (${wish.item.phone || "no phone number"})`}
+          className="wish-modal"
+          dirty={wishDirty}
+        >
             <div className="form-grid">
               <label className="full-width">Wish message
                 <textarea rows="4" autoFocus value={wish.text} onChange={(e) => setWish({ ...wish, text: e.target.value })} />
@@ -443,8 +454,7 @@ export default function ImportantDates() {
                 <MessageCircle size={16} /> {wish.group ? "Open WhatsApp group" : "Send via WhatsApp"}
               </button>
             </div>
-          </section>
-        </div>
+        </Modal>
       )}
 
       <DetailCard

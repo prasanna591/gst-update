@@ -6,6 +6,7 @@ import {
 } from "lucide-react";
 import api from "./api";
 import { useAuth } from "./authContext";
+import { featureForPath, userCan } from "./features";
 
 function todayStr() {
   return new Date().toLocaleDateString("en-CA");
@@ -173,24 +174,23 @@ export default function Dashboard() {
     { label: "Filed", value: filedCount, note: "Completed returns", icon: CheckCircle2, tone: "green", card: "c-green", to: "/filings?status=Filed" },
   ];
 
+  const can = (feature) => userCan(user, feature);
+  const canCard = (card) => !card.to || userCan(user, featureForPath(card.to.split("?")[0]));
+
   return (
     <div className="page-content">
-      <header className="topbar">
-        <div>
-          <span className="crumb">Workspace / Dashboard</span>
-          <h1>{greeting()}, {user.full_name.split(" ")[0]}</h1>
-          <p>Here is what needs your attention today.</p>
-        </div>
-        <div className="topbar-actions">
+      <div className="dash-welcome">
+        <p>{greeting()}, {user.full_name.split(" ")[0]}. Here is what needs your attention today.</p>
+        <span className="dash-welcome-right">
           <span className="date-chip">
             <CalendarDays size={15} />
             {new Date().toLocaleDateString("en-IN", {
               weekday: "short", day: "numeric", month: "short", year: "numeric",
             })}
           </span>
-          <Link className="primary-btn" to="/filings">View all filings</Link>
-        </div>
-      </header>
+          {userCan(user, "filings") && <Link className="primary-btn" to="/filings">View all filings</Link>}
+        </span>
+      </div>
 
       {failed && (
         <div className="empty-state" style={{ marginBottom: 24 }}>
@@ -201,7 +201,7 @@ export default function Dashboard() {
       )}
 
       <section className="stats-grid">
-        {statCards.map(({ label, value, note, icon: Icon, tone, card, to }) => (
+        {statCards.filter(canCard).map(({ label, value, note, icon: Icon, tone, card, to }) => (
           <Link className={`stat-card stat-card-link ${card}`} to={to} key={label} aria-label={`Open ${label.toLowerCase()}`}>
             <div className="stat-top">
               <span>{label}</span>
@@ -217,7 +217,7 @@ export default function Dashboard() {
       </section>
 
       <section className="stats-grid">
-        {dayCards.map(({ label, value, note, icon: Icon, tone, card, to }) => (
+        {dayCards.filter(canCard).map(({ label, value, note, icon: Icon, tone, card, to }) => (
           <Link className={`stat-card stat-card-link ${card}`} to={to} key={label} aria-label={`Open ${label.toLowerCase()}`}>
             <div className="stat-top">
               <span>{label}</span>
@@ -233,6 +233,7 @@ export default function Dashboard() {
       </section>
 
       <section className="dash-grid">
+        {can("tasks") && (
         <div className="panel">
           <div className="panel-heading">
             <div>
@@ -259,7 +260,9 @@ export default function Dashboard() {
           )}
           {todayTasks.length > 6 && <Link className="see-all" to="/tasks">See all {todayTasks.length} tasks</Link>}
         </div>
+        )}
 
+        {can("fees") && (
         <div className="panel">
           <div className="panel-heading">
             <div>
@@ -289,8 +292,10 @@ export default function Dashboard() {
           )}
           {pendingFees.length > 6 && <Link className="see-all" to="/fees">See all {pendingFees.length} payments</Link>}
         </div>
+        )}
       </section>
 
+      {can("dates") && (
       <section className="panel" style={{ marginBottom: 24 }}>
         <div className="panel-heading">
           <div>
@@ -317,7 +322,9 @@ export default function Dashboard() {
           </ul>
         )}
       </section>
+      )}
 
+      {can("filings") && (
       <section className="dash-grid">
         <div className="panel">
           <div className="panel-heading">
@@ -353,7 +360,9 @@ export default function Dashboard() {
           )}
         </div>
       </section>
+      )}
 
+      {can("auditors") && (
       <section className="panel" style={{ marginTop: 24 }}>
         <div className="panel-heading">
           <div>
@@ -388,6 +397,7 @@ export default function Dashboard() {
           </div>
         )}
       </section>
+      )}
     </div>
   );
 }

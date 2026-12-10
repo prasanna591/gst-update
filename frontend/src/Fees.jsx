@@ -1,11 +1,29 @@
 import { Fragment, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import {
-  Plus, Pencil, Trash2, X, IndianRupee, AlertTriangle, CalendarClock, CheckCircle2, Search,
-  ReceiptText, Mail, Printer, Wallet, ListChecks, Bell, History, Send, FileText, ArrowRight, Undo2,
-  Clock3, RotateCcw,
+  Plus,
+  Pencil,
+  Trash2,
+  IndianRupee,
+  AlertTriangle,
+  CalendarClock,
+  CheckCircle2,
+  Search,
+  ReceiptText,
+  Mail,
+  Printer,
+  Wallet,
+  ListChecks,
+  Bell,
+  History,
+  Send,
+  FileText,
+  ArrowRight,
+  Clock3,
+  RotateCcw,
 } from "lucide-react";
 import api from "./api";
+import { Modal, Pager, SkeletonRows, useDirty, usePaged, useToast } from "./ui";
 
 const STAGES = ["New", "Contacted", "In progress", "Awaiting payment", "Completed"];
 const empty = {
@@ -51,11 +69,11 @@ export default function Fees() {
     ["Pending", "Partial", "Upfront", "Overdue", "Follow-ups", "Paid", "All"].includes(requestedStatus) ? requestedStatus : "Pending"
   );
   const [search, setSearch] = useState("");
+  const [feePage, setFeePage] = useState(1);
+  const [feeSort, setFeeSort] = useState({ key: "due_date", dir: 1 });
   const [form, setForm] = useState(null);
   const [editId, setEditId] = useState(null);
   const [error, setError] = useState("");
-  const [notice, setNotice] = useState(null);
-  const [undo, setUndo] = useState(null);
   const [confirmDialog, setConfirmDialog] = useState(null);
   const [confirmChecked, setConfirmChecked] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -95,10 +113,13 @@ export default function Fees() {
     window.addEventListener("gst:data-changed", reload);
     return () => window.removeEventListener("gst:data-changed", reload);
   }, []);
-  function notify(next, undoAction = null) {
-    setNotice(next);
-    setUndo(undoAction ? { action: undoAction } : null);
-  }
+  const notify = useToast();
+  const formDirty = useDirty(form, Boolean(form));
+  const paymentDirty = useDirty(paymentForm, Boolean(paymentFee));
+  const extendDirty = useDirty(extendForm, Boolean(extendFee));
+  const planDirty = useDirty(planForm, Boolean(planFee));
+  const followupDirty = useDirty(followupForm, Boolean(followupFee));
+  const reminderDirty = useDirty(reminderForm, Boolean(reminderFee));
 
   function askConfirm(dialog) {
     setConfirmChecked(false);
@@ -110,24 +131,6 @@ export default function Fees() {
     setConfirmDialog(null);
     if (action) await action();
   }
-
-  async function handleUndo() {
-    const action = undo?.action;
-    setUndo(null);
-    setNotice(null);
-    if (action) await action();
-  }
-
-  useEffect(() => {
-    if (!notice) return undefined;
-    const timer = setTimeout(() => setNotice(null), 6000);
-    return () => clearTimeout(timer);
-  }, [notice]);
-  useEffect(() => {
-    if (!undo) return undefined;
-    const timer = setTimeout(() => setUndo(null), 3000);
-    return () => clearTimeout(timer);
-  }, [undo]);
 
   const pending = fees.filter((f) => f.status !== "Paid");
   const partial = fees.filter((f) => f.status === "Partial");
@@ -151,6 +154,26 @@ export default function Fees() {
       return f.status === tab;
     })
     .filter((f) => [f.client_name, f.purpose, f.reference_person, f.process_stage].some((v) => (v || "").toLowerCase().includes(q)));
+
+  useEffect(() => { setFeePage(1); setExpandedFeeId(null); }, [tab, search]);
+
+  const sortedFees = [...shown].sort((a, b) => {
+    const { key, dir } = feeSort;
+    if (key === "amount") return (Number(a.amount || 0) - Number(b.amount || 0)) * dir;
+    const av = String(a[key] || "");
+    const bv = String(b[key] || "");
+    return av.localeCompare(bv) * dir;
+  });
+  const pagedFees = usePaged(sortedFees, feePage);
+  function toggleFeeSort(key) {
+    setFeeSort((cur) => (cur.key === key ? { key, dir: -cur.dir } : { key, dir: 1 }));
+    setFeePage(1);
+  }
+  const feeSortInd = (key) => (feeSort.key === key ? <span className="sort-ind">{feeSort.dir > 0 ? "▲" : "▼"}</span> : null);
+  function changeFeePage(next) {
+    setExpandedFeeId(null);
+    setFeePage(next);
+  }
 
   const cards = [
     { label: "Pending amount", value: inr(sumBalance(pending)), note: `${pending.length} fee${pending.length === 1 ? "" : "s"} to collect`, icon: IndianRupee, tone: "blue", card: "" },
@@ -706,7 +729,9 @@ export default function Fees() {
 
         {error && !form && <p role="alert">{error}</p>}
 
-        {!loading && shown.length === 0 ? (
+        {loading ? (
+          <SkeletonRows count={4} />
+        ) : shown.length === 0 ? (
           <div className="empty-state">
             <div className="empty-icon"><IndianRupee size={26} /></div>
             <h3>{fees.length === 0 ? "No fees yet" : "Nothing here"}</h3>
@@ -717,10 +742,10 @@ export default function Fees() {
           <div className="table-wrap">
             <table className="fees-table">
               <thead>
-                <tr><th><input type="checkbox" checked={allShownSelected} onChange={toggleAll} title="Select all" /></th><th>Paid</th><th>Client</th><th>Purpose / stage</th><th>Amount</th><th>Received</th><th>Due date</th><th>Follow-up</th><th>Actions</th></tr>
+                <tr><th><input type="checkbox" checked={allShownSelected} onChange={toggleAll} title="Select all" /></th><th>Paid</th><th className="sortable" onClick={() => toggleFeeSort("client_name")}>Client{feeSortInd("client_name")}</th><th>Purpose / stage</th><th className="sortable" onClick={() => toggleFeeSort("amount")}>Amount{feeSortInd("amount")}</th><th>Received</th><th className="sortable" onClick={() => toggleFeeSort("due_date")}>Due date{feeSortInd("due_date")}</th><th>Follow-up</th><th>Actions</th></tr>
               </thead>
               <tbody>
-                {shown.map((f) => {
+                {pagedFees.rows.map((f) => {
                   const due = dueText(f);
                   const follow = followupText(f);
                   const late = f.status !== "Paid" && daysFrom(f.due_date) < 0;
@@ -751,11 +776,11 @@ export default function Fees() {
                       <td>{follow.text === "Not scheduled" ? <span className="muted">—</span> : <span className={`due-note ${follow.cls}`}>{follow.text}</span>}{f.followup_note && <span className="fee-meta">{f.followup_note}</span>}</td>
                       <td onClick={(e) => e.stopPropagation()}>
                         <div className="row-actions">
-                          <button className="secondary-btn sm" title="Fee details and activity" onClick={() => openDetails(f)}><FileText size={14} /> Details</button>
-                          <button className="icon-btn sm" title="Record payment" onClick={() => openPayment(f)}><Wallet size={15} /></button>
-                          <button className="icon-btn sm" title="Schedule follow-up" onClick={() => openFollowup(f)}><Bell size={15} /></button>
-                          <button className="icon-btn sm" title="Edit fee" onClick={() => openEdit(f)}><Pencil size={15} /></button>
-                          <button className="icon-btn sm danger" title="Delete fee" onClick={() => remove(f)}><Trash2 size={15} /></button>
+                          <button className="secondary-btn sm" title="Fee details and activity" aria-label="Fee details and activity" onClick={() => openDetails(f)}><FileText size={14} /> Details</button>
+                          <button className="icon-btn sm" title="Record payment" aria-label="Record payment" onClick={() => openPayment(f)}><Wallet size={15} /></button>
+                          <button className="icon-btn sm" title="Schedule follow-up" aria-label="Schedule follow-up" onClick={() => openFollowup(f)}><Bell size={15} /></button>
+                          <button className="icon-btn sm" title="Edit fee" aria-label="Edit fee" onClick={() => openEdit(f)}><Pencil size={15} /></button>
+                          <button className="icon-btn sm danger" title="Delete fee" aria-label="Delete fee" onClick={() => remove(f)}><Trash2 size={15} /></button>
                         </div>
                       </td>
                     </tr>
@@ -783,19 +808,18 @@ export default function Fees() {
             </table>
           </div>
         )}
-        {shown.length > 0 && <p className="table-footer">Showing {shown.length} of {fees.length} fees</p>}
+        <Pager page={pagedFees.page} totalPages={pagedFees.totalPages} onChange={changeFeePage} />
+        {shown.length > 0 && <p className="table-footer">Showing {pagedFees.from}–{pagedFees.to} of {shown.length} fees</p>}
       </section>
 
       {form && (
-        <div className="modal-backdrop" onClick={() => setForm(null)}>
-          <section className="modal" onClick={(e) => e.stopPropagation()}>
-            <div className="modal-heading">
-              <div>
-                <h2>{editId ? "Edit fee" : "Add fee"}</h2>
-                <p>Set the amount, advance payment and follow-up plan.</p>
-              </div>
-              <button className="icon-btn" onClick={() => setForm(null)}><X /></button>
-            </div>
+        <Modal
+          open
+          onClose={() => setForm(null)}
+          title={editId ? "Edit fee" : "Add fee"}
+          subtitle="Set the amount, advance payment and follow-up plan."
+          dirty={formDirty}
+        >
             <form onSubmit={save}>
               <div className="form-grid">
                 <label className="full-width">Client *
@@ -832,20 +856,17 @@ export default function Fees() {
                 <button type="submit" className="primary-btn">Save</button>
               </div>
             </form>
-          </section>
-        </div>
+        </Modal>
       )}
 
       {feeDetail && detail && (
-        <div className="modal-backdrop" onClick={() => setFeeDetail(null)}>
-          <section className="modal wide" onClick={(e) => e.stopPropagation()}>
-            <div className="modal-heading">
-              <div>
-                <h2>{detail.purpose}</h2>
-                <p>{detail.client_name} · Fee #{detail.id} · {detail.status}</p>
-              </div>
-              <button className="icon-btn" onClick={() => setFeeDetail(null)}><X /></button>
-            </div>
+        <Modal
+          open
+          onClose={() => setFeeDetail(null)}
+          title={detail.purpose}
+          subtitle={`${detail.client_name} · Fee #${detail.id} · ${detail.status}`}
+          wide
+        >
             <div className="fee-summary-grid">
               <div><span>Fee amount</span><strong>{inr(detail.amount)}</strong></div>
               <div><span>Received</span><strong>{inr(detail.paid_amount)}</strong></div>
@@ -894,7 +915,7 @@ export default function Fees() {
                   {feeDetail.payments.length === 0 ? <p className="muted">No payments recorded yet.</p> : feeDetail.payments.map((p) => (
                     <div className="payment-history-row" key={p.id}>
                       <div><strong>{inr(p.amount)}</strong><small>{fmt(p.payment_date)} · {p.method}{p.reference ? ` · ${p.reference}` : ""}</small></div>
-                      <button className="icon-btn sm danger" title="Manage payments" onClick={() => openPayment(detailFee)}><Trash2 size={14} /></button>
+                      <button className="icon-btn sm danger" title="Manage payments" aria-label="Manage payments" onClick={() => openPayment(detailFee)}><Trash2 size={14} /></button>
                     </div>
                   ))}
                 </div>
@@ -925,20 +946,17 @@ export default function Fees() {
             <div className="modal-actions">
               <button className="secondary-btn" onClick={() => setFeeDetail(null)}>Close</button>
             </div>
-          </section>
-        </div>
+        </Modal>
       )}
 
       {paymentFee && paymentForm && (
-        <div className="modal-backdrop" onClick={() => setPaymentFee(null)}>
-          <section className="modal" onClick={(e) => e.stopPropagation()}>
-            <div className="modal-heading">
-              <div>
-                <h2>Record payment</h2>
-                <p>{paymentFee.client_name} · {paymentFee.purpose}</p>
-              </div>
-              <button className="icon-btn" onClick={() => setPaymentFee(null)}><X /></button>
-            </div>
+        <Modal
+          open
+          onClose={() => setPaymentFee(null)}
+          title="Record payment"
+          subtitle={`${paymentFee.client_name} · ${paymentFee.purpose}`}
+          dirty={paymentDirty}
+        >
             <div className="payment-summary">
               <div><span>Fee</span><strong>{inr(paymentFee.amount)}</strong></div>
               <div><span>Received</span><strong>{inr(paymentFee.paid_amount)}</strong></div>
@@ -979,25 +997,22 @@ export default function Fees() {
                 {paymentFee.payments.map((p) => (
                   <div className="payment-history-row" key={p.id}>
                     <div><strong>{inr(p.amount)}</strong><small>{fmt(p.payment_date)} · {p.method}{p.reference ? ` · ${p.reference}` : ""}</small></div>
-                    <button className="icon-btn sm danger" title="Delete payment" onClick={() => removePayment(p)}><Trash2 size={14} /></button>
+                    <button className="icon-btn sm danger" title="Delete payment" aria-label="Delete payment" onClick={() => removePayment(p)}><Trash2 size={14} /></button>
                   </div>
                 ))}
               </div>
             )}
-          </section>
-        </div>
+        </Modal>
       )}
 
       {extendFee && extendForm && (
-        <div className="modal-backdrop" onClick={() => setExtendFee(null)}>
-          <section className="modal" onClick={(e) => e.stopPropagation()}>
-            <div className="modal-heading">
-              <div>
-                <h2>Extend due date</h2>
-                <p>{extendFee.client_name} · {extendFee.purpose}</p>
-              </div>
-              <button className="icon-btn" onClick={() => setExtendFee(null)}><X /></button>
-            </div>
+        <Modal
+          open
+          onClose={() => setExtendFee(null)}
+          title="Extend due date"
+          subtitle={`${extendFee.client_name} · ${extendFee.purpose}`}
+          dirty={extendDirty}
+        >
             <form onSubmit={saveExtend}>
               <div className="form-grid">
                 <label>Current due date
@@ -1023,20 +1038,17 @@ export default function Fees() {
                 <button type="submit" className="primary-btn">Extend due date</button>
               </div>
             </form>
-          </section>
-        </div>
+        </Modal>
       )}
 
       {planFee && planForm && (
-        <div className="modal-backdrop" onClick={() => setPlanFee(null)}>
-          <section className="modal" onClick={(e) => e.stopPropagation()}>
-            <div className="modal-heading">
-              <div>
-                <h2>Payment plan</h2>
-                <p>{planFee.client_name} · {planFee.purpose}</p>
-              </div>
-              <button className="icon-btn" onClick={() => setPlanFee(null)}><X /></button>
-            </div>
+        <Modal
+          open
+          onClose={() => setPlanFee(null)}
+          title="Payment plan"
+          subtitle={`${planFee.client_name} · ${planFee.purpose}`}
+          dirty={planDirty}
+        >
             <p className="muted">Balance to split: <strong>{inr(balance(planFee))}</strong>. Saving replaces pending installments; already paid installments stay recorded.</p>
             <form onSubmit={savePlan}>
               <div className="form-grid">
@@ -1061,20 +1073,17 @@ export default function Fees() {
                 <button type="submit" className="primary-btn">Save plan</button>
               </div>
             </form>
-          </section>
-        </div>
+        </Modal>
       )}
 
       {followupFee && followupForm && (
-        <div className="modal-backdrop" onClick={() => setFollowupFee(null)}>
-          <section className="modal" onClick={(e) => e.stopPropagation()}>
-            <div className="modal-heading">
-              <div>
-                <h2>Schedule follow-up</h2>
-                <p>{followupFee.client_name} · {followupFee.purpose}</p>
-              </div>
-              <button className="icon-btn" onClick={() => setFollowupFee(null)}><X /></button>
-            </div>
+        <Modal
+          open
+          onClose={() => setFollowupFee(null)}
+          title="Schedule follow-up"
+          subtitle={`${followupFee.client_name} · ${followupFee.purpose}`}
+          dirty={followupDirty}
+        >
             <form onSubmit={saveFollowup}>
               <div className="form-grid">
                 <label>Next follow-up date
@@ -1090,20 +1099,17 @@ export default function Fees() {
                 <button type="submit" className="primary-btn">Save follow-up</button>
               </div>
             </form>
-          </section>
-        </div>
+        </Modal>
       )}
 
       {reminderFee && reminderForm && (
-        <div className="modal-backdrop" onClick={() => setReminderFee(null)}>
-          <section className="modal" onClick={(e) => e.stopPropagation()}>
-            <div className="modal-heading">
-              <div>
-                <h2>Payment reminder</h2>
-                <p>{reminderFee.client_name} · {reminderFee.purpose}</p>
-              </div>
-              <button className="icon-btn" onClick={() => setReminderFee(null)}><X /></button>
-            </div>
+        <Modal
+          open
+          onClose={() => setReminderFee(null)}
+          title="Payment reminder"
+          subtitle={`${reminderFee.client_name} · ${reminderFee.purpose}`}
+          dirty={reminderDirty}
+        >
             <form onSubmit={sendReminder}>
               <div className="form-grid">
                 <label className="full-width">Message
@@ -1123,20 +1129,17 @@ export default function Fees() {
                 <button type="submit" className="primary-btn"><Send size={15} /> Save reminder</button>
               </div>
             </form>
-          </section>
-        </div>
+        </Modal>
       )}
 
       {invoicePreview && (
-        <div className="modal-backdrop" onClick={() => setInvoicePreview(null)}>
-          <section className="modal invoice-preview" onClick={(e) => e.stopPropagation()}>
-            <div className="modal-heading">
-              <div>
-                <h2>Invoice preview</h2>
-                <p>Print the invoice or save it as a PDF from your browser.</p>
-              </div>
-              <button className="icon-btn" onClick={() => setInvoicePreview(null)} aria-label="Close preview"><X /></button>
-            </div>
+        <Modal
+          open
+          onClose={() => setInvoicePreview(null)}
+          title="Invoice preview"
+          subtitle="Print the invoice or save it as a PDF from your browser."
+          className="invoice-preview"
+        >
             <iframe
               ref={previewFrameRef}
               srcDoc={invoicePreview.html}
@@ -1148,20 +1151,17 @@ export default function Fees() {
               <button className="secondary-btn" onClick={() => setInvoicePreview(null)}>Close</button>
               <button className="primary-btn" onClick={printPreview}><Printer size={16} /> Print / save as PDF</button>
             </div>
-          </section>
-        </div>
+        </Modal>
       )}
 
       {invoiceNotice && (
-        <div className="modal-backdrop" onClick={() => setInvoiceNotice(null)}>
-          <section className="modal invoice-notice" onClick={(e) => e.stopPropagation()}>
-            <div className="modal-heading">
-              <div>
-                <h2>Invoice {invoiceNotice.invoiceNo}</h2>
-                <p>{invoiceNotice.message}</p>
-              </div>
-              <button className="icon-btn" onClick={() => setInvoiceNotice(null)}><X /></button>
-            </div>
+        <Modal
+          open
+          onClose={() => setInvoiceNotice(null)}
+          title={`Invoice ${invoiceNotice.invoiceNo}`}
+          subtitle={invoiceNotice.message}
+          className="invoice-notice"
+        >
             <div className="invoice-actions">
               <button className="primary-btn" onClick={() => viewInvoice(invoiceNotice.invoiceId)}>
                 <Printer size={16} /> View / print
@@ -1179,20 +1179,17 @@ export default function Fees() {
             <div className="modal-actions">
               <button className="secondary-btn" onClick={() => setInvoiceNotice(null)}>Close</button>
             </div>
-          </section>
-        </div>
+        </Modal>
       )}
 
       {confirmDialog && (
-        <div className="modal-backdrop" onClick={() => setConfirmDialog(null)}>
-          <section className="modal confirm-modal" onClick={(e) => e.stopPropagation()}>
-            <div className="modal-heading">
-              <div>
-                <h2>{confirmDialog.title}</h2>
-                <p>{confirmDialog.message}</p>
-              </div>
-              <button className="icon-btn" onClick={() => setConfirmDialog(null)}><X /></button>
-            </div>
+        <Modal
+          open
+          onClose={() => setConfirmDialog(null)}
+          title={confirmDialog.title}
+          subtitle={confirmDialog.message}
+          className="confirm-modal"
+        >
             {confirmDialog.checkLabel && (
               <label className="checkbox-field confirm-check">
                 <input
@@ -1213,20 +1210,7 @@ export default function Fees() {
                 {confirmDialog.confirmLabel || "Confirm"}
               </button>
             </div>
-          </section>
-        </div>
-      )}
-
-      {notice && (
-        <div className={`toast ${notice.type}`} role="status">
-          {notice.type === "error" ? <AlertTriangle size={18} /> : <CheckCircle2 size={18} />}
-          <span>{notice.text}</span>
-          {undo && (
-            <button className="toast-undo" onClick={handleUndo}>
-              <Undo2 size={15} /> Undo (3s)
-            </button>
-          )}
-        </div>
+        </Modal>
       )}
     </div>
   );

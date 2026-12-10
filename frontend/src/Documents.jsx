@@ -1,11 +1,23 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
-  Plus, Search, Eye, Download, Trash2, X, RefreshCw, CheckCircle2,
-  AlertCircle, AlertTriangle, FileText, FileImage, FileSpreadsheet,
-  File as FileIcon, UploadCloud, Upload, HardDrive,
+  Plus,
+  Search,
+  Eye,
+  Download,
+  Trash2,
+  RefreshCw,
+  AlertTriangle,
+  FileText,
+  FileImage,
+  FileSpreadsheet,
+  File as FileIcon,
+  UploadCloud,
+  Upload,
+  HardDrive,
 } from "lucide-react";
 import api, { apiErrorMessage } from "./api";
 import DetailCard from "./DetailCard";
+import { Modal, Pager, useDirty, usePaged, useToast } from "./ui";
 import { useAuth } from "./authContext";
 import { useConfirm } from "./confirmContext";
 
@@ -77,20 +89,19 @@ export default function Documents() {
   const [search, setSearch] = useState("");
   const [clientFilter, setClientFilter] = useState("all");
   const [categoryFilter, setCategoryFilter] = useState("all");
+  const [docPage, setDocPage] = useState(1);
+  const [docSort, setDocSort] = useState({ key: "uploaded_at", dir: -1 });
   const [showForm, setShowForm] = useState(false);
   const [form, setForm] = useState(emptyForm);
   const [file, setFile] = useState(null);
   const [dragging, setDragging] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [toast, setToast] = useState(null);
   const [detail, setDetail] = useState(null);
   const [preview, setPreview] = useState(null);
   const previewUrl = useRef(null);
 
-  const notify = useCallback((type, message) => {
-    setToast({ type, message });
-    setTimeout(() => setToast(null), 3500);
-  }, []);
+  const notify = useToast();
+  const formDirty = useDirty(form, showForm);
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -274,6 +285,20 @@ export default function Documents() {
     return [d.title, d.original_filename].some((v) => (v || "").toLowerCase().includes(q));
   });
 
+  useEffect(() => { setDocPage(1); }, [tab, search, clientFilter, categoryFilter]);
+
+  const sortedDocs = [...visible].sort((a, b) => {
+    const { key, dir } = docSort;
+    if (key === "size_bytes") return (Number(a.size_bytes || 0) - Number(b.size_bytes || 0)) * dir;
+    return String(a[key] || "").localeCompare(String(b[key] || "")) * dir;
+  });
+  const pagedDocs = usePaged(sortedDocs, docPage);
+  function toggleDocSort(key) {
+    setDocSort((cur) => (cur.key === key ? { key, dir: -cur.dir } : { key, dir: key === "uploaded_at" ? -1 : 1 }));
+    setDocPage(1);
+  }
+  const docSortInd = (key) => (docSort.key === key ? <span className="sort-ind">{docSort.dir > 0 ? "▲" : "▼"}</span> : null);
+
   const clientFilings = filings.filter((f) => String(f.client_id) === form.client_id);
 
   return (
@@ -306,7 +331,7 @@ export default function Documents() {
               </button>
             ))}
           </div>
-          <button className="icon-btn" onClick={loadData} title="Refresh">
+          <button className="icon-btn" onClick={loadData} title="Refresh" aria-label="Refresh">
             <RefreshCw size={18} />
           </button>
         </div>
@@ -366,12 +391,12 @@ export default function Documents() {
               <table>
                 <thead>
                   <tr>
-                    <th>Document</th><th>Client</th><th>Category</th>
-                    <th>Filing</th><th>Size</th><th>Uploaded</th><th>Actions</th>
+                    <th className="sortable" onClick={() => toggleDocSort("title")}>Document{docSortInd("title")}</th><th>Client</th><th className="sortable" onClick={() => toggleDocSort("category")}>Category{docSortInd("category")}</th>
+                    <th>Filing</th><th className="sortable" onClick={() => toggleDocSort("size_bytes")}>Size{docSortInd("size_bytes")}</th><th className="sortable" onClick={() => toggleDocSort("uploaded_at")}>Uploaded{docSortInd("uploaded_at")}</th><th>Actions</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {visible.map((d) => {
+                  {pagedDocs.rows.map((d) => {
                     const { Icon, cls } = iconFor(d.original_filename);
                     const filing = d.filing_id ? filingById(d.filing_id) : null;
                     return (
@@ -418,14 +443,14 @@ export default function Documents() {
                         </td>
                         <td onClick={(e) => e.stopPropagation()}>
                           <div className="row-actions">
-                            <button className="icon-btn sm" title="View" onClick={() => view(d)}>
+                            <button className="icon-btn sm" title="View" aria-label="View" onClick={() => view(d)}>
                               <Eye size={15} />
                             </button>
-                            <button className="icon-btn sm" title="Download" onClick={() => download(d)}>
+                            <button className="icon-btn sm" title="Download" aria-label="Download" onClick={() => download(d)}>
                               <Download size={15} />
                             </button>
                             {user.role === "Admin" && (
-                              <button className="icon-btn sm" title="Delete" onClick={() => remove(d)}>
+                              <button className="icon-btn sm" title="Delete" aria-label="Delete" onClick={() => remove(d)}>
                                 <Trash2 size={15} />
                               </button>
                             )}
@@ -437,23 +462,22 @@ export default function Documents() {
                 </tbody>
               </table>
             </div>
+            <Pager page={pagedDocs.page} totalPages={pagedDocs.totalPages} onChange={setDocPage} />
             <p className="table-footer">
-              Showing {visible.length} of {docs.length} documents
+              Showing {pagedDocs.from}–{pagedDocs.to} of {visible.length} documents
             </p>
           </>
         )}
       </section>
 
       {showForm && (
-        <div className="modal-backdrop" onClick={() => setShowForm(false)}>
-          <section className="modal" onClick={(e) => e.stopPropagation()}>
-            <div className="modal-heading">
-              <div>
-                <h2>Upload document</h2>
-                <p>PDF, JPG, PNG, Word, Excel or CSV. Up to 10 MB.</p>
-              </div>
-              <button className="icon-btn" onClick={() => setShowForm(false)} title="Close"><X /></button>
-            </div>
+        <Modal
+          open
+          onClose={() => setShowForm(false)}
+          title="Upload document"
+          subtitle="PDF, JPG, PNG, Word, Excel or CSV. Up to 10 MB."
+          dirty={formDirty}
+        >
             <form onSubmit={upload}>
               <div className="form-grid">
                 <label className="full-width">
@@ -540,20 +564,17 @@ export default function Documents() {
                 </button>
               </div>
             </form>
-          </section>
-        </div>
+        </Modal>
       )}
 
       {preview && (
-        <div className="modal-backdrop" onClick={closePreview}>
-          <section className="modal" onClick={(e) => e.stopPropagation()} style={{ width: "min(1100px, 94vw)" }}>
-            <div className="modal-heading">
-              <div>
-                <h2>{preview.doc.title || preview.doc.original_filename}</h2>
-                <p>{preview.doc.original_filename}</p>
-              </div>
-              <button className="icon-btn" onClick={closePreview} title="Close"><X /></button>
-            </div>
+        <Modal
+          open
+          onClose={closePreview}
+          title={preview.doc.title || preview.doc.original_filename}
+          subtitle={preview.doc.original_filename}
+          className="preview-xl"
+        >
             <div style={{ width: "100%", height: "65vh", background: "#f3f4f6" }}>
               {preview.isPdf ? (
                 <iframe
@@ -575,15 +596,7 @@ export default function Documents() {
                 <Download size={16} /> Download
               </button>
             </div>
-          </section>
-        </div>
-      )}
-
-      {toast && (
-        <div className={`toast ${toast.type}`} role="status">
-          {toast.type === "success" ? <CheckCircle2 size={18} /> : <AlertCircle size={18} />}
-          {toast.message}
-        </div>
+        </Modal>
       )}
 
       <DetailCard detail={detail} onClose={() => setDetail(null)} />

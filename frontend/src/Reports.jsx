@@ -202,6 +202,16 @@ export default function Reports() {
     loadReports(false, nextSection, EMPTY_FILTERS);
   };
 
+  const applyPreset = (nextSection, patch = {}) => {
+    const nextFilters = sectionFilters(nextSection, patch);
+    setSection(nextSection);
+    setFilters(nextFilters);
+    setSelectedColumns([]);
+    setError("");
+    setNotice(null);
+    loadReports(false, nextSection, nextFilters);
+  };
+
   // Deep link from Income & Expense ("Financial report" button).
   useEffect(() => {
     if (location.state?.section === "financial" && section !== "financial") {
@@ -531,6 +541,25 @@ export default function Reports() {
               <Printer size={16} /> Print custom
             </button>
           </div>
+        </div>
+
+        <div className="report-presets">
+          <span>Quick views</span>
+          <button type="button" className="secondary-btn sm" onClick={() => applyPreset("filings", { status: "Overdue" })}>Overdue filings</button>
+          <button type="button" className="secondary-btn sm" onClick={() => applyPreset("fees", { status: "Pending" })}>Pending fees</button>
+          <button
+            type="button"
+            className="secondary-btn sm"
+            onClick={() => {
+              const now = new Date();
+              const fyStart = now.getMonth() >= 3 ? `${now.getFullYear()}-04-01` : `${now.getFullYear() - 1}-04-01`;
+              applyPreset("financial", { from_date: fyStart, to_date: now.toLocaleDateString("en-CA") });
+            }}
+          >
+            Financial this year
+          </button>
+          <button type="button" className="secondary-btn sm" onClick={() => applyPreset("clients", {})}>All clients</button>
+          <button type="button" className="secondary-btn sm" onClick={() => applyPreset("tasks", { status: "Overdue" })}>Overdue tasks</button>
         </div>
 
         <div className="report-section-tabs">

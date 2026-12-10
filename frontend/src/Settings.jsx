@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Eye, EyeOff, CheckCircle2, AlertCircle, Cloud, CloudOff, CloudUpload, RefreshCw, ShieldCheck, FileText, Save, Trash2, Star, BellRing, Monitor, Volume2, RotateCcw, Send, Building2, ImagePlus } from "lucide-react";
+import { Eye, EyeOff, AlertCircle, Cloud, CloudOff, CloudUpload, RefreshCw, ShieldCheck, FileText, Save, Trash2, Star, BellRing, Monitor, Volume2, RotateCcw, Send, Building2, ImagePlus } from "lucide-react";
 import api from "./api";
+import { useToast } from "./ui";
 import { useAuth } from "./authContext";
 import { useBranding } from "./brandingContext";
 import { useConfirm } from "./confirmContext";
@@ -33,12 +34,7 @@ export default function SettingsPage() {
   const [confirm, setConfirm] = useState("");
   const [show, setShow] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [toast, setToast] = useState(null);
-
-  const notify = useCallback((type, message) => {
-    setToast({ type, message });
-    setTimeout(() => setToast(null), 3500);
-  }, []);
+  const notify = useToast();
 
   async function submit(event) {
     event.preventDefault();
@@ -77,8 +73,33 @@ export default function SettingsPage() {
     <div className="page-content">
       <p className="settings-lead">Account details, security, and administrator preferences.</p>
 
+      <nav className="settings-nav" aria-label="Settings sections">
+        <div className="tabs">
+          {[
+            ["settings-account", "Account"],
+            ["settings-password", "Password"],
+            ["settings-alerts", "Alerts"],
+            ...(user?.role === "Admin" ? [
+              ["settings-business", "Business"],
+              ["settings-google", "Google sign-in"],
+              ["settings-drive", "Drive sync"],
+              ["settings-invoices", "Invoice templates"],
+              ["settings-reminders", "Reminder rules"],
+            ] : []),
+          ].map(([id, label]) => (
+            <button
+              key={id}
+              type="button"
+              onClick={() => document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" })}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      </nav>
+
       <section className="settings-row">
-        <div className="panel">
+        <div className="panel settings-anchor" id="settings-account">
           <div className="panel-heading">
             <div>
               <h2>Your account</h2>
@@ -92,7 +113,7 @@ export default function SettingsPage() {
           </dl>
         </div>
 
-        <form className="panel" onSubmit={submit}>
+        <form className="panel settings-anchor" id="settings-password" onSubmit={submit}>
           <div className="panel-heading">
             <div>
               <h2>Change password</h2>
@@ -153,26 +174,21 @@ export default function SettingsPage() {
         </form>
       </section>
 
-      <AlertPreferencesSection notify={notify} userId={user?.id} />
+      <div id="settings-alerts" className="settings-anchor">
+        <AlertPreferencesSection notify={notify} userId={user?.id} />
+      </div>
 
       {user?.role === "Admin" && (
         <>
           <div className="settings-section-label">Administrator</div>
           <section className="settings-stack">
-            <BrandingSection notify={notify} />
-            <OAuthConfigSection notify={notify} />
-            <DriveSection notify={notify} />
-            <InvoiceTemplateSection notify={notify} />
-            <NotificationRulesSection notify={notify} />
+            <div id="settings-business" className="settings-anchor"><BrandingSection notify={notify} /></div>
+            <div id="settings-google" className="settings-anchor"><OAuthConfigSection notify={notify} /></div>
+            <div id="settings-drive" className="settings-anchor"><DriveSection notify={notify} /></div>
+            <div id="settings-invoices" className="settings-anchor"><InvoiceTemplateSection notify={notify} /></div>
+            <div id="settings-reminders" className="settings-anchor"><NotificationRulesSection notify={notify} /></div>
           </section>
         </>
-      )}
-
-      {toast && (
-        <div className={`toast ${toast.type}`} role="status">
-          {toast.type === "success" ? <CheckCircle2 size={18} /> : <AlertCircle size={18} />}
-          {toast.message}
-        </div>
       )}
     </div>
   );

@@ -1,9 +1,17 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
-  AlertCircle, CalendarClock, CheckCircle2, IndianRupee, Mail, Plus, Printer, ReceiptText, Search, X,
+  CalendarClock,
+  CheckCircle2,
+  IndianRupee,
+  Mail,
+  Plus,
+  Printer,
+  ReceiptText,
+  Search,
 } from "lucide-react";
 import api, { apiErrorMessage } from "./api";
 import DetailCard from "./DetailCard";
+import { Modal, SkeletonRows, useToast } from "./ui";
 
 const STATUSES = ["All", "Issued", "Paid", "Cancelled", "Draft"];
 const inr = (n) => "₹" + Number(n || 0).toLocaleString("en-IN", { maximumFractionDigits: 2 });
@@ -20,14 +28,10 @@ export default function Invoices() {
   const [preview, setPreview] = useState(null);
   const [generating, setGenerating] = useState(false);
   const [selectedFee, setSelectedFee] = useState("");
-  const [toast, setToast] = useState(null);
   const [loading, setLoading] = useState(true);
   const frameRef = useRef(null);
 
-  const notify = (type, message) => {
-    setToast({ type, message });
-    setTimeout(() => setToast(null), 3500);
-  };
+  const notify = useToast();
 
   const load = useCallback(async () => {
     const [i, c, f] = await Promise.all([
@@ -51,7 +55,7 @@ export default function Invoices() {
     reload();
     window.addEventListener("gst:data-changed", reload);
     return () => window.removeEventListener("gst:data-changed", reload);
-  }, [load]);
+  }, [load, notify]);
 
   const counts = STATUSES.reduce((acc, status) => {
     acc[status] = status === "All" ? invoices.length : invoices.filter((i) => i.status === status).length;
@@ -169,7 +173,9 @@ export default function Invoices() {
           </select>
         </div>
 
-        {!loading && shown.length === 0 ? (
+        {loading ? (
+          <SkeletonRows count={4} />
+        ) : shown.length === 0 ? (
           <div className="empty-state">
             <div className="empty-icon"><ReceiptText size={26} /></div>
             <h3>{invoices.length === 0 ? "No invoices yet" : "Nothing here"}</h3>
@@ -220,9 +226,9 @@ export default function Invoices() {
                     <td><span className={statusClass(i.status)}>{i.status}</span></td>
                     <td onClick={(e) => e.stopPropagation()}>
                       <div className="row-actions">
-                        <button className="icon-btn sm" title="View / print invoice" onClick={() => viewInvoice(i)}><ReceiptText size={15} /></button>
+                        <button className="icon-btn sm" title="View / print invoice" aria-label="View / print invoice" onClick={() => viewInvoice(i)}><ReceiptText size={15} /></button>
                         <button className="icon-btn sm" title={i.email ? `Email to ${i.email}` : "Client has no email"} disabled={!i.email} onClick={() => emailInvoice(i)}><Mail size={15} /></button>
-                        {i.status !== "Paid" && <button className="icon-btn sm" title="Mark as paid" onClick={() => markPaid(i)}><CheckCircle2 size={15} /></button>}
+                        {i.status !== "Paid" && <button className="icon-btn sm" title="Mark as paid" aria-label="Mark as paid" onClick={() => markPaid(i)}><CheckCircle2 size={15} /></button>}
                       </div>
                     </td>
                   </tr>
@@ -235,15 +241,12 @@ export default function Invoices() {
       </section>
 
       {generating && (
-        <div className="modal-backdrop" onClick={() => setGenerating(false)}>
-          <section className="modal" onClick={(e) => e.stopPropagation()}>
-            <div className="modal-heading">
-              <div>
-                <h2>Generate invoice</h2>
-                <p>Choose a paid fee that does not have an invoice yet.</p>
-              </div>
-              <button className="icon-btn" onClick={() => setGenerating(false)} aria-label="Close"><X /></button>
-            </div>
+        <Modal
+          open
+          onClose={() => setGenerating(false)}
+          title="Generate invoice"
+          subtitle="Choose a paid fee that does not have an invoice yet."
+        >
             {generatableFees.length === 0 ? (
               <p className="empty-state-inline">All paid fees already have invoices.</p>
             ) : (
@@ -264,28 +267,24 @@ export default function Invoices() {
               <button className="secondary-btn" onClick={() => setGenerating(false)}>Cancel</button>
               <button className="primary-btn" disabled={!selectedFee} onClick={generateInvoice}>Generate</button>
             </div>
-          </section>
-        </div>
+        </Modal>
       )}
 
       {preview && (
-        <div className="modal-backdrop" onClick={() => setPreview(null)}>
-          <section className="modal invoice-preview" onClick={(e) => e.stopPropagation()}>
-            <div className="modal-heading">
-              <div>
-                <h2>{preview.invoice.invoice_no}</h2>
-                <p>Print the invoice or save it as a PDF from your browser.</p>
-              </div>
-              <button className="icon-btn" onClick={() => setPreview(null)} aria-label="Close preview"><X /></button>
-            </div>
+        <Modal
+          open
+          onClose={() => setPreview(null)}
+          title={preview.invoice.invoice_no}
+          subtitle="Print the invoice or save it as a PDF from your browser."
+          className="invoice-preview"
+        >
             <iframe ref={frameRef} srcDoc={preview.html} className="preview-frame" title="Invoice preview" sandbox="allow-scripts allow-modals" />
             <div className="modal-actions">
               <button className="secondary-btn" onClick={() => setPreview(null)}>Close</button>
               <button className="secondary-btn" disabled={!preview.invoice.email} onClick={() => emailInvoice(preview.invoice)}><Mail size={16} /> Email</button>
               <button className="primary-btn" onClick={printPreview}><Printer size={16} /> Print / save as PDF</button>
             </div>
-          </section>
-        </div>
+        </Modal>
       )}
 
       <DetailCard
@@ -302,13 +301,6 @@ export default function Invoices() {
           ) : null
         }
       />
-
-      {toast && (
-        <div className={`toast ${toast.type}`} role="status">
-          {toast.type === "success" ? <CheckCircle2 size={18} /> : <AlertCircle size={18} />}
-          {toast.message}
-        </div>
-      )}
     </div>
   );
 }
