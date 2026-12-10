@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import { useSearchParams } from "react-router-dom";
 import {
   Plus,
   Pencil,
@@ -20,6 +20,7 @@ import {
 } from "lucide-react";
 import api, { apiErrorMessage } from "./api";
 import DetailCard from "./DetailCard";
+import Calendar from "./Calendar";
 import { Modal, useDirty } from "./ui";
 import { useConfirm } from "./confirmContext";
 
@@ -81,10 +82,16 @@ function when(days) {
   return { text: `In ${days} days`, cls: "far" };
 }
 
-export default function ImportantDates() {
+export default function ImportantDates({ initialView } = {}) {
   const askConfirm = useConfirm();
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const requestedRange = searchParams.get("range");
+  const [view, setView] = useState(initialView === "calendar" || searchParams.get("view") === "calendar" ? "calendar" : "list");
+
+  function changeView(next) {
+    setView(next);
+    setSearchParams(next === "calendar" ? { view: "calendar" } : {}, { replace: true });
+  }
   const [items, setItems] = useState([]);
   const [clients, setClients] = useState([]);
   const [tab, setTab] = useState(requestedRange === "14" ? "14" : requestedRange === "all" ? "All" : "30");
@@ -237,6 +244,15 @@ export default function ImportantDates() {
 
   return (
     <div className="page-content">
+      <div className="tabs dates-view-toggle" role="tablist" aria-label="Dates view">
+        <button role="tab" aria-selected={view === "list"} className={view === "list" ? "on" : ""} onClick={() => changeView("list")}>List</button>
+        <button role="tab" aria-selected={view === "calendar"} className={view === "calendar" ? "on" : ""} onClick={() => changeView("calendar")}>Calendar</button>
+      </div>
+
+      {view === "calendar" ? (
+        <Calendar />
+      ) : (
+      <>
       <div className="page-actions-bar">
         <button className="primary-btn" onClick={openNew}><Plus size={18} /> Add date</button>
       </div>
@@ -301,7 +317,7 @@ export default function ImportantDates() {
             <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search by name, type or client..." />
           </div>
         </div>
-        <p className="page-note">Client birthdays are added automatically from each client&apos;s date of birth. <Link to="/calendar" style={{ fontWeight: 600 }}>View calendar →</Link></p>
+        <p className="page-note">Client birthdays are added automatically from each client&apos;s date of birth. Use the Calendar tab above to see everything by month.</p>
         {error && !form && <p role="alert">{error}</p>}
 
         {!loading && shown.length === 0 ? (
@@ -487,6 +503,8 @@ export default function ImportantDates() {
           </div>
         ) : null}
       />
+      </>
+      )}
     </div>
   );
 }

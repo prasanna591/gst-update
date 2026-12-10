@@ -21,7 +21,6 @@ import {
   History,
   Send,
   FileText,
-  ArrowRight,
   Clock3,
   RotateCcw,
 } from "lucide-react";
@@ -93,7 +92,6 @@ export default function Fees() {
   const previewFrameRef = useRef(null);
   const [selected, setSelected] = useState([]);
   const [feeDetail, setFeeDetail] = useState(null);
-  const [expandedFeeId, setExpandedFeeId] = useState(null);
   const [detailTab, setDetailTab] = useState("Overview");
   const [paymentFee, setPaymentFee] = useState(null);
   const [paymentForm, setPaymentForm] = useState(null);
@@ -126,9 +124,7 @@ export default function Fees() {
   }, []);
   const notify = useToast();
   const formDirty = useDirty(form, Boolean(form));
-  const paymentDirty = useDirty(paymentForm, Boolean(paymentFee));
   const extendDirty = useDirty(extendForm, Boolean(extendFee));
-  const planDirty = useDirty(planForm, Boolean(planFee));
   const followupDirty = useDirty(followupForm, Boolean(followupFee));
   const reminderDirty = useDirty(reminderForm, Boolean(reminderFee));
   const [bulkOpen, setBulkOpen] = useState(false);
@@ -154,7 +150,6 @@ export default function Fees() {
   const soon = pending.filter((f) => { const d = daysFrom(f.due_date); return d >= 0 && d <= 7; });
   const upfrontPending = pending.filter((f) => Number(f.upfront_amount || 0) > 0 && f.upfront_status === "Pending");
   const followups = pending.filter((f) => Boolean(f.next_followup_date));
-  const followupsDue = followups.filter((f) => daysFrom(f.next_followup_date) <= 0);
   const balance = (f) => f.balance ?? Math.max(Number(f.amount || 0) - Number(f.paid_amount || 0), 0);
   const sumBalance = (list) => list.reduce((s, f) => s + balance(f), 0);
   const sumPaid = (list) => list.reduce((s, f) => s + Number(f.paid_amount || 0), 0);
@@ -170,7 +165,7 @@ export default function Fees() {
     })
     .filter((f) => [f.client_name, f.purpose, f.reference_person, f.process_stage].some((v) => (v || "").toLowerCase().includes(q)));
 
-  useEffect(() => { setFeePage(1); setExpandedFeeId(null); }, [tab, search]);
+  useEffect(() => { setFeePage(1); }, [tab, search]);
 
   const sortedFees = [...shown].sort((a, b) => {
     const { key, dir } = feeSort;
@@ -220,24 +215,35 @@ export default function Fees() {
   }
   const feeSortInd = (key) => (feeSort.key === key ? <span className="sort-ind">{feeSort.dir > 0 ? "▲" : "▼"}</span> : null);
   function changeFeePage(next) {
-    setExpandedFeeId(null);
     setFeePage(next);
   }
 
   const cards = [
     { label: "Pending amount", value: inr(sumBalance(pending)), note: `${pending.length} fee${pending.length === 1 ? "" : "s"} to collect`, icon: IndianRupee, tone: "blue", card: "" },
-    { label: "Partial payments", value: partial.length, note: partial.length ? inr(sumBalance(partial)) + " still due" : "No split payments", icon: Wallet, tone: "violet", card: "c-violet" },
     { label: "Overdue", value: overdue.length, note: overdue.length ? inr(sumBalance(overdue)) + " past due date" : "Nothing overdue", icon: AlertTriangle, tone: "orange", card: "c-gold", red: overdue.length > 0 },
     { label: "Due this week", value: soon.length, note: soon.length ? inr(sumBalance(soon)) + " to collect" : "Nothing due soon", icon: CalendarClock, tone: "violet", card: "c-violet" },
-    { label: "Upfront pending", value: upfrontPending.length, note: upfrontPending.length ? inr(sumBalance(upfrontPending)) + " to collect" : "No advance due", icon: ArrowRight, tone: "violet", card: "c-violet" },
-    { label: "Follow-ups due", value: followupsDue.length, note: `${followups.length} scheduled`, icon: Bell, tone: "orange", card: "c-gold", red: followupsDue.length > 0 },
     { label: "Collected", value: inr(sumPaid(fees)), note: `${paid.length} fee${paid.length === 1 ? "" : "s"} fully paid`, icon: CheckCircle2, tone: "green", card: "c-green" },
   ];
+
+  function applyFeeDetail(details) {
+    if (!details) return;
+    setFeeDetail(details);
+    const feeObj = { ...details.fee, payments: details.payments || [] };
+    setPaymentFee(feeObj);
+    setPaymentForm({
+      amount: String(balance(details.fee)), payment_date: todayStr(), method: "Cash", reference: "", notes: "",
+    });
+    setPaymentError("");
+    setPlanFee(feeObj);
+    const start = daysFrom(todayStr()) > daysFrom(details.fee.due_date) ? todayStr() : details.fee.due_date;
+    setPlanForm({ count: 2, interval: 7, start });
+    setPlanError("");
+  }
 
   async function refreshDetails(id) {
     try {
       const r = await api.get(`/api/fees/${id}/details`);
-      setFeeDetail(r.data);
+      applyFeeDetail(r.data, feeDetail?.fee);
     } catch {
       notify({ type: "error", text: "Could not refresh the fee details." });
     }
@@ -317,20 +323,6 @@ export default function Fees() {
     });
   }
 
-  async function openPayment(f) {
-    setPaymentError("");
-    setPaymentFee({ ...f, payments: [] });
-    setPaymentForm({
-      amount: String(balance(f)), payment_date: todayStr(), method: "Cash", reference: "", notes: "",
-    });
-    try {
-      const r = await api.get(`/api/fees/${f.id}/payments`);
-      setPaymentFee({ ...f, payments: r.data });
-    } catch {
-      setPaymentError("Could not load payment history.");
-    }
-  }
-
   async function savePayment(e) {
     e.preventDefault();
     setPaymentError("");
@@ -342,9 +334,8 @@ export default function Fees() {
         reference: paymentForm.reference.trim() || null,
         notes: paymentForm.notes.trim() || null,
       });
-      setPaymentFee(null);
       await load();
-      if (feeDetail?.fee.id === r.data.details.fee.id) setFeeDetail(r.data.details);
+      if (r.data.details) applyFeeDetail(r.data.details, paymentFee);
       notify({ type: "success", text: `Payment recorded. Fee is now ${r.data.fee.status}.` });
       if (r.data.invoice_id) {
         setInvoiceNotice({
@@ -406,6 +397,7 @@ export default function Fees() {
   }
 
   function openExtend(f) {
+    setFeeDetail(null);
     setExtendError("");
     setExtendFee(f);
     setExtendForm({
@@ -426,9 +418,9 @@ export default function Fees() {
         reason: extendForm.reason.trim() || null,
         postpone_tasks: extendForm.postpone_tasks,
       });
-      setExtendFee(null);
       await load();
-      if (feeDetail?.fee.id === extendFee.id) setFeeDetail(r.data.details);
+      if (r.data.details) { applyFeeDetail(r.data.details, extendFee); setDetailTab("Overview"); }
+      setExtendFee(null);
       const parts = [`Due date extended by ${r.data.days_extended} day${r.data.days_extended === 1 ? "" : "s"}.`];
       if (r.data.tasks_postponed) parts.push(`${r.data.tasks_postponed} linked task${r.data.tasks_postponed === 1 ? "" : "s"} postponed.`);
       notify({ type: "success", text: parts.join(" ") });
@@ -450,22 +442,14 @@ export default function Fees() {
     }).filter((item) => item.amount > 0);
   }
 
-  function openPlan(f) {
-    setPlanError("");
-    setPlanFee(f);
-    const start = daysFrom(todayStr()) > daysFrom(f.due_date) ? todayStr() : f.due_date;
-    setPlanForm({ count: 2, interval: 7, start });
-  }
-
   async function savePlan(e) {
     e.preventDefault();
     setPlanError("");
     const plan = buildPlan(planFee, planForm.count, planForm.interval, planForm.start);
     try {
       const r = await api.post(`/api/fees/${planFee.id}/installments`, { installments: plan });
-      setPlanFee(null);
       await load();
-      if (feeDetail?.fee.id === planFee.id) setFeeDetail(r.data.details);
+      if (r.data.details) { applyFeeDetail(r.data.details, planFee); setDetailTab("Plan"); }
       notify({ type: "success", text: `Payment plan saved with ${plan.length} installments.` });
     } catch (err) {
       const d = err.response?.data?.detail;
@@ -517,6 +501,7 @@ export default function Fees() {
   }
 
   function openFollowup(f) {
+    setFeeDetail(null);
     setFollowupError("");
     setFollowupFee(f);
     setFollowupForm({
@@ -533,9 +518,9 @@ export default function Fees() {
         next_date: followupForm.next_date || null,
         note: followupForm.note.trim() || null,
       });
-      setFollowupFee(null);
       await load();
-      if (feeDetail?.fee.id === followupFee.id) setFeeDetail(r.data.details);
+      if (r.data.details) { applyFeeDetail(r.data.details, followupFee); setDetailTab("Overview"); }
+      setFollowupFee(null);
       notify({ type: "success", text: "Follow-up scheduled." });
     } catch (err) {
       const d = err.response?.data?.detail;
@@ -544,6 +529,7 @@ export default function Fees() {
   }
 
   function openReminder(f) {
+    setFeeDetail(null);
     setReminderError("");
     setReminderFee(f);
     setReminderForm({
@@ -562,9 +548,9 @@ export default function Fees() {
         send_email: reminderForm.send_email,
         next_date: reminderForm.next_date || null,
       });
-      setReminderFee(null);
       await load();
-      if (feeDetail?.fee.id === reminderFee.id) setFeeDetail(r.data.details);
+      if (r.data.details) { applyFeeDetail(r.data.details, reminderFee); setDetailTab("Overview"); }
+      setReminderFee(null);
       notify({
         type: r.data.error ? "error" : "success",
         text: r.data.emailed ? "Reminder emailed to the client." : (r.data.error || "Reminder logged."),
@@ -592,10 +578,19 @@ export default function Fees() {
     setDetailTab("Overview");
     try {
       const r = await api.get(`/api/fees/${f.id}/details`);
-      setFeeDetail(r.data);
+      applyFeeDetail(r.data, f);
     } catch {
       notify({ type: "error", text: "Could not open the fee details." });
     }
+  }
+
+  async function openFeeTab(f, tab) {
+    if (!feeDetail || feeDetail.fee.id !== f.id) {
+      await openDetails(f);
+    } else {
+      applyFeeDetail(feeDetail, f);
+    }
+    setDetailTab(tab);
   }
 
   async function viewInvoice(invoiceId) {
@@ -664,10 +659,6 @@ export default function Fees() {
 
   function toggleSelect(id) {
     setSelected((prev) => prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]);
-  }
-
-  function toggleSummary(id) {
-    setExpandedFeeId((current) => current === id ? null : id);
   }
 
   const allShownSelected = shown.length > 0 && shown.every((f) => selected.includes(f.id));
@@ -794,7 +785,7 @@ export default function Fees() {
           <div className="table-wrap">
             <table className="fees-table">
               <thead>
-                <tr><th><input type="checkbox" checked={allShownSelected} onChange={toggleAll} title="Select all" /></th><th>Paid</th><th className="sortable" onClick={() => toggleFeeSort("client_name")}>Client{feeSortInd("client_name")}</th><th>Purpose / stage</th><th className="sortable" onClick={() => toggleFeeSort("amount")}>Amount{feeSortInd("amount")}</th><th>Received</th><th className="sortable" onClick={() => toggleFeeSort("due_date")}>Due date{feeSortInd("due_date")}</th><th>Follow-up</th><th>Actions</th></tr>
+                <tr><th><input type="checkbox" checked={allShownSelected} onChange={toggleAll} title="Select all" /></th><th className="sortable" onClick={() => toggleFeeSort("client_name")}>Client{feeSortInd("client_name")}</th><th>Purpose / stage</th><th className="sortable" onClick={() => toggleFeeSort("amount")}>Amount{feeSortInd("amount")}</th><th>Received</th><th className="sortable" onClick={() => toggleFeeSort("due_date")}>Due date{feeSortInd("due_date")}</th><th>Follow-up</th><th>Actions</th></tr>
               </thead>
               <tbody>
                 {pagedFees.rows.map((f) => {
@@ -803,9 +794,8 @@ export default function Fees() {
                   const late = f.status !== "Paid" && daysFrom(f.due_date) < 0;
                   return (
                     <Fragment key={f.id}>
-                    <tr className={`clickable-row ${late ? "row-late" : f.status === "Paid" ? "row-paid" : ""} ${expandedFeeId === f.id ? "row-expanded" : ""}`} onClick={() => toggleSummary(f.id)}>
+                    <tr className={`clickable-row ${late ? "row-late" : f.status === "Paid" ? "row-paid" : ""}`} onClick={() => openDetails(f)}>
                       <td onClick={(e) => e.stopPropagation()}><input type="checkbox" checked={selected.includes(f.id)} onChange={() => toggleSelect(f.id)} title="Select fee" /></td>
-                      <td onClick={(e) => e.stopPropagation()}><input type="checkbox" className="task-check" checked={f.status === "Paid"} onChange={() => toggle(f)} title="Mark fully paid" /></td>
                       <td>
                         <div className="person">
                           <div className={`avatar av-${f.client_id % 5}`}>{(f.client_name || "?").charAt(0).toUpperCase()}</div>
@@ -813,7 +803,7 @@ export default function Fees() {
                         </div>
                       </td>
                       <td>
-                        <button className="link-btn" onClick={(e) => { e.stopPropagation(); toggleSummary(f.id); }}>{f.purpose}</button>
+                        <button className="link-btn" onClick={(e) => { e.stopPropagation(); openDetails(f); }}>{f.purpose}</button>
                         <span className="fee-meta">{f.reference_person || "No contact"}</span>
                         <span className={`stage-chip stage-${(f.process_stage || "New").toLowerCase().replace(/\s+/g, "-")}`}>{f.process_stage || "New"}</span>
                         {Number(f.upfront_amount) > 0 && <span className={`upfront-badge ${f.upfront_status === "Received" ? "done" : ""}`}>Upfront {f.upfront_status}</span>}
@@ -828,31 +818,17 @@ export default function Fees() {
                       <td>{follow.text === "Not scheduled" ? <span className="muted">—</span> : <span className={`due-note ${follow.cls}`}>{follow.text}</span>}{f.followup_note && <span className="fee-meta">{f.followup_note}</span>}</td>
                       <td onClick={(e) => e.stopPropagation()}>
                         <div className="row-actions">
+                          <button className="icon-btn sm" title={f.status === "Paid" ? "Reopen fee" : "Mark fully paid"} aria-label={f.status === "Paid" ? "Reopen fee" : "Mark fully paid"} onClick={() => toggle(f)}>
+                            {f.status === "Paid" ? <RotateCcw size={15} /> : <CheckCircle2 size={15} />}
+                          </button>
                           <button className="secondary-btn sm" title="Fee details and activity" aria-label="Fee details and activity" onClick={() => openDetails(f)}><FileText size={14} /> Details</button>
-                          <button className="icon-btn sm" title="Record payment" aria-label="Record payment" onClick={() => openPayment(f)}><Wallet size={15} /></button>
+                          <button className="icon-btn sm" title="Record payment" aria-label="Record payment" onClick={() => openFeeTab(f, "Payments")}><Wallet size={15} /></button>
                           <button className="icon-btn sm" title="Schedule follow-up" aria-label="Schedule follow-up" onClick={() => openFollowup(f)}><Bell size={15} /></button>
                           <button className="icon-btn sm" title="Edit fee" aria-label="Edit fee" onClick={() => openEdit(f)}><Pencil size={15} /></button>
                           <button className="icon-btn sm danger" title="Delete fee" aria-label="Delete fee" onClick={() => remove(f)}><Trash2 size={15} /></button>
                         </div>
                       </td>
                     </tr>
-                    {expandedFeeId === f.id && (
-                      <tr className="fee-inline-row">
-                        <td colSpan={9}>
-                          <div className="fee-inline-panel">
-                            <div className="fee-summary-grid">
-                              <div><span>Client</span><strong>{f.client_name}</strong><small>{f.reference_person || "No contact"}</small></div>
-                              <div><span>Purpose</span><strong>{f.purpose}</strong><small>{f.process_stage || "New"}</small></div>
-                              <div><span>Amount</span><strong>{inr(f.amount)}</strong><small>Balance {inr(balance(f))}</small></div>
-                              <div><span>Received</span><strong>{inr(f.paid_amount)}</strong><small>{f.status || "Pending"}</small></div>
-                              <div><span>Due date</span><strong>{fmt(f.due_date)}</strong><small className={due.cls}>{due.text}</small></div>
-                              <div><span>Follow-up</span><strong>{f.next_followup_date ? fmt(f.next_followup_date) : "Not scheduled"}</strong><small>{f.followup_note || "—"}</small></div>
-                            </div>
-                            <div className="fee-inline-note"><span>Notes</span><p>{f.notes || "No notes added."}</p></div>
-                          </div>
-                        </td>
-                      </tr>
-                    )}
                     </Fragment>
                   );
                 })}
@@ -929,8 +905,8 @@ export default function Fees() {
             </div>
             <div className="fee-progress large"><span style={{ width: `${Math.min(Number(detail.progress || 0), 100)}%` }} /><b>{detail.progress || 0}% received</b></div>
             <div className="fee-actions-row">
-              <button className="primary-btn" onClick={() => openPayment(detailFee)}><Wallet size={15} /> Record payment</button>
-              <button className="secondary-btn" onClick={() => openPlan(detailFee)}><ListChecks size={15} /> Payment plan</button>
+              <button className="primary-btn" onClick={() => openFeeTab(detailFee, "Payments")}><Wallet size={15} /> Record payment</button>
+              <button className="secondary-btn" onClick={() => openFeeTab(detailFee, "Plan")}><ListChecks size={15} /> Payment plan</button>
               <button className="secondary-btn" onClick={() => openFollowup(detailFee)}><Bell size={15} /> Follow-up</button>
               <button className="secondary-btn" onClick={() => openReminder(detailFee)}><Send size={15} /> Reminder</button>
               <button className="secondary-btn" onClick={() => openExtend(detailFee)}><CalendarClock size={15} /> Extend date</button>
@@ -963,16 +939,67 @@ export default function Fees() {
                 </div>
               )}
               {detailTab === "Payments" && (
+                <div>
+                  <form onSubmit={savePayment}>
+                    <div className="form-grid">
+                      <label>Payment amount (₹) *
+                        <input required type="number" min="0.01" step="0.01" value={paymentForm.amount} onChange={(e) => setPaymentForm({ ...paymentForm, amount: e.target.value })} />
+                      </label>
+                      <label>Payment date *
+                        <input required type="date" value={paymentForm.payment_date} onChange={(e) => setPaymentForm({ ...paymentForm, payment_date: e.target.value })} />
+                      </label>
+                      <label>Method
+                        <select value={paymentForm.method} onChange={(e) => setPaymentForm({ ...paymentForm, method: e.target.value })}>
+                          {["Cash", "UPI", "Bank transfer", "Cheque", "Card", "Other"].map((m) => <option key={m}>{m}</option>)}
+                        </select>
+                      </label>
+                      <label>Reference
+                        <input value={paymentForm.reference} onChange={(e) => setPaymentForm({ ...paymentForm, reference: e.target.value })} placeholder="UTR / cheque no." />
+                      </label>
+                      <label className="full-width">Notes
+                        <textarea rows="2" value={paymentForm.notes} onChange={(e) => setPaymentForm({ ...paymentForm, notes: e.target.value })} />
+                      </label>
+                    </div>
+                    {paymentError && <p role="alert" style={{ color: "#b91c1c" }}>{paymentError}</p>}
+                    <div style={{ display: "flex", justifyContent: "flex-end", marginTop: 12 }}>
+                      <button type="submit" className="primary-btn">Add payment</button>
+                    </div>
+                  </form>
                 <div className="payment-history">
                   {feeDetail.payments.length === 0 ? <p className="muted">No payments recorded yet.</p> : feeDetail.payments.map((p) => (
                     <div className="payment-history-row" key={p.id}>
                       <div><strong>{inr(p.amount)}</strong><small>{fmt(p.payment_date)} · {p.method}{p.reference ? ` · ${p.reference}` : ""}</small></div>
-                      <button className="icon-btn sm danger" title="Manage payments" aria-label="Manage payments" onClick={() => openPayment(detailFee)}><Trash2 size={14} /></button>
+                      <button className="icon-btn sm danger" title="Delete payment" aria-label="Delete payment" onClick={() => removePayment(p)}><Trash2 size={14} /></button>
                     </div>
                   ))}
                 </div>
+                </div>
               )}
               {detailTab === "Plan" && (
+                <div>
+                  <p className="muted" style={{ marginTop: 0 }}>Balance to split: <strong>{inr(balance(detail))}</strong>. Saving replaces pending installments; already paid installments stay recorded.</p>
+                  <form onSubmit={savePlan}>
+                    <div className="form-grid">
+                      <label>Number of installments
+                        <input required type="number" min="2" max="24" value={planForm.count} onChange={(e) => setPlanForm({ ...planForm, count: e.target.value })} />
+                      </label>
+                      <label>Gap between installments (days)
+                        <input required type="number" min="1" max="90" value={planForm.interval} onChange={(e) => setPlanForm({ ...planForm, interval: e.target.value })} />
+                      </label>
+                      <label className="full-width">First installment date
+                        <input required type="date" value={planForm.start} onChange={(e) => setPlanForm({ ...planForm, start: e.target.value })} />
+                      </label>
+                    </div>
+                    <div className="plan-preview">
+                      {buildPlan(detail, planForm.count, planForm.interval, planForm.start).map((item, i) => (
+                        <span key={i}>{fmt(item.due_date)} · {inr(item.amount)}</span>
+                      ))}
+                    </div>
+                    {planError && <p role="alert" style={{ color: "#b91c1c" }}>{planError}</p>}
+                    <div style={{ display: "flex", justifyContent: "flex-end", marginTop: 12 }}>
+                      <button type="submit" className="primary-btn">Save plan</button>
+                    </div>
+                  </form>
                 <div className="plan-list">
                   {feeDetail.installments.length === 0 ? <p className="muted">No payment plan yet. Use “Payment plan” to split the balance.</p> : feeDetail.installments.map((item) => (
                     <div className={`plan-row ${item.status === "Paid" ? "done" : ""}`} key={item.id}>
@@ -981,6 +1008,7 @@ export default function Fees() {
                       <button className="secondary-btn sm" onClick={() => toggleInstallment(item)}>{item.status === "Paid" ? "Reopen" : "Mark paid"}</button>
                     </div>
                   ))}
+                </div>
                 </div>
               )}
               {detailTab === "Activity" && (
@@ -998,62 +1026,6 @@ export default function Fees() {
             <div className="modal-actions">
               <button className="secondary-btn" onClick={() => setFeeDetail(null)}>Close</button>
             </div>
-        </Modal>
-      )}
-
-      {paymentFee && paymentForm && (
-        <Modal
-          open
-          onClose={() => setPaymentFee(null)}
-          title="Record payment"
-          subtitle={`${paymentFee.client_name} · ${paymentFee.purpose}`}
-          dirty={paymentDirty}
-        >
-            <div className="payment-summary">
-              <div><span>Fee</span><strong>{inr(paymentFee.amount)}</strong></div>
-              <div><span>Received</span><strong>{inr(paymentFee.paid_amount)}</strong></div>
-              <div><span>Balance</span><strong>{inr(balance(paymentFee))}</strong></div>
-            </div>
-            {Number(paymentFee.upfront_amount) > 0 && paymentFee.upfront_status === "Pending" && (
-              <p className="upfront-hint">Advance target: {inr(paymentFee.upfront_amount)}. It is marked received automatically once payments reach this amount.</p>
-            )}
-            <form onSubmit={savePayment}>
-              <div className="form-grid">
-                <label>Payment amount (₹) *
-                  <input required type="number" min="0.01" step="0.01" value={paymentForm.amount} onChange={(e) => setPaymentForm({ ...paymentForm, amount: e.target.value })} />
-                </label>
-                <label>Payment date *
-                  <input required type="date" value={paymentForm.payment_date} onChange={(e) => setPaymentForm({ ...paymentForm, payment_date: e.target.value })} />
-                </label>
-                <label>Method
-                  <select value={paymentForm.method} onChange={(e) => setPaymentForm({ ...paymentForm, method: e.target.value })}>
-                    {["Cash", "UPI", "Bank transfer", "Cheque", "Card", "Other"].map((m) => <option key={m}>{m}</option>)}
-                  </select>
-                </label>
-                <label>Reference
-                  <input value={paymentForm.reference} onChange={(e) => setPaymentForm({ ...paymentForm, reference: e.target.value })} placeholder="UTR / cheque no." />
-                </label>
-                <label className="full-width">Notes
-                  <textarea rows="2" value={paymentForm.notes} onChange={(e) => setPaymentForm({ ...paymentForm, notes: e.target.value })} />
-                </label>
-              </div>
-              {paymentError && <p role="alert" style={{ color: "#b91c1c" }}>{paymentError}</p>}
-              <div className="modal-actions">
-                <button type="button" className="secondary-btn" onClick={() => setPaymentFee(null)}>Cancel</button>
-                <button type="submit" className="primary-btn">Add payment</button>
-              </div>
-            </form>
-            {paymentFee.payments?.length > 0 && (
-              <div className="payment-history">
-                <h3>Payment history</h3>
-                {paymentFee.payments.map((p) => (
-                  <div className="payment-history-row" key={p.id}>
-                    <div><strong>{inr(p.amount)}</strong><small>{fmt(p.payment_date)} · {p.method}{p.reference ? ` · ${p.reference}` : ""}</small></div>
-                    <button className="icon-btn sm danger" title="Delete payment" aria-label="Delete payment" onClick={() => removePayment(p)}><Trash2 size={14} /></button>
-                  </div>
-                ))}
-              </div>
-            )}
         </Modal>
       )}
 
@@ -1088,41 +1060,6 @@ export default function Fees() {
               <div className="modal-actions">
                 <button type="button" className="secondary-btn" onClick={() => setExtendFee(null)}>Cancel</button>
                 <button type="submit" className="primary-btn">Extend due date</button>
-              </div>
-            </form>
-        </Modal>
-      )}
-
-      {planFee && planForm && (
-        <Modal
-          open
-          onClose={() => setPlanFee(null)}
-          title="Payment plan"
-          subtitle={`${planFee.client_name} · ${planFee.purpose}`}
-          dirty={planDirty}
-        >
-            <p className="muted">Balance to split: <strong>{inr(balance(planFee))}</strong>. Saving replaces pending installments; already paid installments stay recorded.</p>
-            <form onSubmit={savePlan}>
-              <div className="form-grid">
-                <label>Number of installments
-                  <input required type="number" min="2" max="24" value={planForm.count} onChange={(e) => setPlanForm({ ...planForm, count: e.target.value })} />
-                </label>
-                <label>Gap between installments (days)
-                  <input required type="number" min="1" max="90" value={planForm.interval} onChange={(e) => setPlanForm({ ...planForm, interval: e.target.value })} />
-                </label>
-                <label className="full-width">First installment date
-                  <input required type="date" value={planForm.start} onChange={(e) => setPlanForm({ ...planForm, start: e.target.value })} />
-                </label>
-              </div>
-              <div className="plan-preview">
-                {buildPlan(planFee, planForm.count, planForm.interval, planForm.start).map((item, i) => (
-                  <span key={i}>{fmt(item.due_date)} · {inr(item.amount)}</span>
-                ))}
-              </div>
-              {planError && <p role="alert" style={{ color: "#b91c1c" }}>{planError}</p>}
-              <div className="modal-actions">
-                <button type="button" className="secondary-btn" onClick={() => setPlanFee(null)}>Cancel</button>
-                <button type="submit" className="primary-btn">Save plan</button>
               </div>
             </form>
         </Modal>

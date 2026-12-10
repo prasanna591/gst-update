@@ -20,7 +20,6 @@ const ClientDetail = lazy(() => import("./ClientDetail"));
 const Services = lazy(() => import("./Services"));
 const Reports = lazy(() => import("./Reports"));
 const Accounts = lazy(() => import("./Accounts"));
-const Calendar = lazy(() => import("./Calendar"));
 import { featureForPath, userCan } from "./features";
 import { Modal, Pager, SkeletonRows, useDirty, usePaged, useToast } from "./ui";
 import { useAuth } from "./authContext";
@@ -439,8 +438,7 @@ export default function App() {
         <p className="nav-heading">Workspace</p>
         <nav onClick={() => setMenuOpen(false)}>
           <NavLink className="nav-item" to="/" end><LayoutDashboard size={18} /> Dashboard</NavLink>
-          {can("dates") && <NavLink className="nav-item" to="/calendar"><CalendarDays size={18} /> Calendar</NavLink>}
-          {can("dates") && <NavLink className="nav-item" to="/dates"><Gift size={18} /> Important dates</NavLink>}
+          {can("dates") && <NavLink className="nav-item" to="/dates"><Gift size={18} /> Calendar &amp; dates</NavLink>}
           {can("tasks") && <NavLink className="nav-item" to="/tasks"><ListChecks size={18} /> Tasks <NavBadge kind="tasks" /></NavLink>}
           {can("clients") && <NavLink className="nav-item" to="/clients"><Users size={18} /> Clients</NavLink>}
           {can("auditors") && <NavLink className="nav-item" to="/auditors"><UserCheck size={18} /> Auditors</NavLink>}
@@ -530,7 +528,7 @@ export default function App() {
       ) : pathname === "/tasks" ? (
         <Tasks />
       ) : pathname === "/calendar" ? (
-        <Calendar />
+        <ImportantDates initialView="calendar" />
       ) : pathname === "/dates" ? (
         <ImportantDates />
       ) : pathname === "/reports" ? (

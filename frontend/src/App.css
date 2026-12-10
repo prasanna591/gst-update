@@ -642,14 +642,13 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .fees-table td { padding: 10px 6px; }
 
 .fees-table th:nth-child(1), .fees-table td:nth-child(1) { width: 42px; }
-.fees-table th:nth-child(2), .fees-table td:nth-child(2) { width: 48px; }
-.fees-table th:nth-child(3), .fees-table td:nth-child(3) { width: 95px; }
-.fees-table th:nth-child(4), .fees-table td:nth-child(4) { width: 155px; }
-.fees-table th:nth-child(5), .fees-table td:nth-child(5) { width: 100px; }
-.fees-table th:nth-child(6), .fees-table td:nth-child(6) { width: 105px; }
-.fees-table th:nth-child(7), .fees-table td:nth-child(7) { width: 110px; }
-.fees-table th:nth-child(8), .fees-table td:nth-child(8) { width: 105px; }
-.fees-table th:nth-child(9), .fees-table td:nth-child(9) { width: 200px; overflow: visible; }
+.fees-table th:nth-child(2), .fees-table td:nth-child(2) { width: 170px; }
+.fees-table th:nth-child(3), .fees-table td:nth-child(3) { width: 210px; }
+.fees-table th:nth-child(4), .fees-table td:nth-child(4) { width: 105px; }
+.fees-table th:nth-child(5), .fees-table td:nth-child(5) { width: 110px; }
+.fees-table th:nth-child(6), .fees-table td:nth-child(6) { width: 110px; }
+.fees-table th:nth-child(7), .fees-table td:nth-child(7) { width: 105px; }
+.fees-table th:nth-child(8), .fees-table td:nth-child(8) { width: 235px; overflow: visible; }
 
 .fees-table .row-actions { gap: 5px; }
 

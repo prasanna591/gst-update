@@ -5,6 +5,8 @@ import { useConfirm } from "./confirmContext";
 
 /* ---------- Shared modal: Esc, focus management, unsaved-changes guard ---------- */
 
+let modalDepth = 0;
+
 function focusables(root) {
   return [...root.querySelectorAll(
     'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])',
@@ -33,6 +35,7 @@ export function Modal({ open, onClose, title, subtitle, children, actions, wide 
   useEffect(() => {
     if (!open) return undefined;
     closingRef.current = false;
+    const myDepth = ++modalDepth;
     const previouslyFocused = document.activeElement;
     const root = sectionRef.current;
     const previousOverflow = document.body.style.overflow;
@@ -40,6 +43,7 @@ export function Modal({ open, onClose, title, subtitle, children, actions, wide 
 
     const onKey = (event) => {
       if (event.key === "Escape") {
+        if (myDepth !== modalDepth) return; // a newer modal is on top
         event.preventDefault();
         requestClose();
       } else if (event.key === "Tab" && root) {
@@ -66,6 +70,7 @@ export function Modal({ open, onClose, title, subtitle, children, actions, wide 
 
     return () => {
       document.removeEventListener("keydown", onKey, true);
+      modalDepth -= 1;
       clearTimeout(timer);
       document.body.style.overflow = previousOverflow;
       if (previouslyFocused && typeof previouslyFocused.focus === "function") {

@@ -6,6 +6,7 @@ import {
   CheckCircle2,
   Clock,
   Download,
+  Eye,
   FileText,
   IndianRupee,
   ListChecks,
@@ -22,6 +23,7 @@ import {
 import { Link, useLocation } from "react-router-dom";
 import api, { apiErrorMessage } from "./api";
 import { downloadXlsx } from "./excel";
+import { Modal } from "./ui";
 import { useBranding } from "./brandingContext";
 import { useConfirm } from "./confirmContext";
 import DetailCard from "./DetailCard";
@@ -126,6 +128,7 @@ export default function Reports() {
   const [selectedTemplate, setSelectedTemplate] = useState("");
   const [selectedColumns, setSelectedColumns] = useState([]);
   const [detail, setDetail] = useState(null);
+  const [showPreview, setShowPreview] = useState(false);
   const didLoadInitialSummary = useRef(false);
 
   useEffect(() => {
@@ -447,6 +450,72 @@ export default function Reports() {
     downloadXlsx(`report-${section}.xlsx`, [{ name: sectionLabel, rows }]);
   };
 
+  function renderPrintSheet() {
+    return (
+      <section className="report-print">
+        <header className="report-print__header">
+          <div className="report-print__brand">
+            <div className="report-print__logo">{branding.logo ? <img src={branding.logo} alt="" /> : branding.name.charAt(0).toUpperCase()}</div>
+            <div>
+              <strong>{branding.name}</strong>
+              <span>{branding.tagline}</span>
+            </div>
+          </div>
+          <div className="report-print__meta">
+            Generated {generatedLabel}
+            <br />
+            {section === "summary"
+              ? "Summary snapshot"
+              : `${data.count ?? tableRows.length ?? 0} record${(data.count ?? tableRows.length ?? 0) === 1 ? "" : "s"}`}
+          </div>
+        </header>
+
+        <div className="report-print__title">
+          <h1>{sectionLabel} report</h1>
+          <p>{filterSummary}</p>
+        </div>
+
+        {section === "summary" ? (
+          <div className="report-print__summary">
+            {summaryCards.map((card) => (
+              <div className="report-print__summary-item" key={card.label}>
+                <span>{card.desc}</span>
+                <strong>{card.value}</strong>
+                <small>{card.label}</small>
+              </div>
+            ))}
+          </div>
+        ) : tableRows.length === 0 ? (
+          <p className="report-print__empty">No records matched the selected filters.</p>
+        ) : (
+          <table className="report-print__table">
+            <thead>
+              <tr>
+                {visibleFields.map((name) => (
+                  <th key={name}>{name.replace(/_/g, " ").replace(/\b\w/g, (ch) => ch.toUpperCase())}</th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {tableRows.map((row, index) => (
+                <tr key={index}>
+                  {visibleFields.map((name) => (
+                    <td key={name}>{formatValue(row[name], name)}</td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+
+        <footer className="report-print__footer">
+          <span>Confidential — generated for internal use.</span>
+          <span>{branding.name} · {sectionLabel}</span>
+        </footer>
+      </section>
+    );
+  }
+
   return (
     <div className="page reports-page">
       <p className="page-subtitle">Generate filtered reports for clients, filings, fees, finances, tasks and documents.</p>
@@ -537,8 +606,11 @@ export default function Reports() {
                 </button>
               </>
             )}
+            <button className="secondary-btn" onClick={() => setShowPreview(true)} disabled={!data || busy}>
+              <Eye size={16} /> Preview
+            </button>
             <button className="secondary-btn" onClick={printReport} disabled={!data || busy}>
-              <Printer size={16} /> Print custom
+              <Printer size={16} /> Print
             </button>
           </div>
         </div>
@@ -790,70 +862,25 @@ export default function Reports() {
         </div>
       )}
 
-      {data && !loading && createPortal(
-        <section className="report-print">
-          <header className="report-print__header">
-            <div className="report-print__brand">
-              <div className="report-print__logo">{branding.logo ? <img src={branding.logo} alt="" /> : branding.name.charAt(0).toUpperCase()}</div>
-              <div>
-                <strong>{branding.name}</strong>
-                <span>{branding.tagline}</span>
-              </div>
-            </div>
-            <div className="report-print__meta">
-              Generated {generatedLabel}
-              <br />
-              {section === "summary"
-                ? "Summary snapshot"
-                : `${data.count ?? tableRows.length ?? 0} record${(data.count ?? tableRows.length ?? 0) === 1 ? "" : "s"}`}
-            </div>
-          </header>
+      {data && !loading && createPortal(renderPrintSheet(), document.body)}
 
-          <div className="report-print__title">
-            <h1>{sectionLabel} report</h1>
-            <p>{filterSummary}</p>
-          </div>
-
-          {section === "summary" ? (
-            <div className="report-print__summary">
-              {summaryCards.map((card) => (
-                <div className="report-print__summary-item" key={card.label}>
-                  <span>{card.desc}</span>
-                  <strong>{card.value}</strong>
-                  <small>{card.label}</small>
-                </div>
-              ))}
-            </div>
-          ) : tableRows.length === 0 ? (
-            <p className="report-print__empty">No records matched the selected filters.</p>
-          ) : (
-            <table className="report-print__table">
-              <thead>
-                <tr>
-                  {visibleFields.map((name) => (
-                    <th key={name}>{name.replace(/_/g, " ").replace(/\b\w/g, (ch) => ch.toUpperCase())}</th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {tableRows.map((row, index) => (
-                  <tr key={index}>
-                    {visibleFields.map((name) => (
-                      <td key={name}>{formatValue(row[name], name)}</td>
-                    ))}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          )}
-
-          <footer className="report-print__footer">
-            <span>Confidential — generated for internal use.</span>
-            <span>{branding.name} · {sectionLabel}</span>
-          </footer>
-        </section>,
-        document.body
-      )}
+      <Modal
+        open={showPreview}
+        onClose={() => setShowPreview(false)}
+        title={`${sectionLabel} report — print preview`}
+        subtitle="What you see is what prints (A4 landscape). Check the layout, then print."
+        wide
+      >
+        <div className="report-preview-paper">
+          {renderPrintSheet()}
+        </div>
+        <div className="modal-actions">
+          <button type="button" className="secondary-btn" onClick={() => setShowPreview(false)}>Close</button>
+          <button type="button" className="primary-btn" onClick={printReport} disabled={!data}>
+            <Printer size={16} /> Print
+          </button>
+        </div>
+      </Modal>
 
       <DetailCard detail={detail} onClose={() => setDetail(null)} />
     </div>
