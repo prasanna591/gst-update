@@ -10,7 +10,7 @@ import {
   ShieldCheck,
 } from "lucide-react";
 import { useBranding } from "./brandingContext";
-import api from "./api";
+import api, { apiErrorMessage } from "./api";
 import "./Setup.css";
 
 function strength(pw) {
@@ -153,12 +153,7 @@ export default function Setup({ onDone }) {
       });
       setRecoveryKey(res.data.recovery_key);
     } catch (err) {
-      const d = err.response?.data?.detail;
-      setError(
-        typeof d === "string"
-          ? d
-          : "Could not create the account. Please check the details."
-      );
+      setError(await apiErrorMessage(err, "Could not create the account. Please check the details."));
     } finally {
       setSaving(false);
     }
@@ -335,7 +330,7 @@ export default function Setup({ onDone }) {
           <button type="button" className="secondary-btn" style={{ width: "100%", marginTop: 10 }} onClick={restoreFromDrive}>
             Already used this app? Restore from Google Drive
           </button>
-          <p className="setup-note">Restore loads business data only. Login accounts stay local to this laptop.</p>
+          <p className="setup-note">Restore loads your business data and, if account sharing was on, your sign-in accounts too — so you can sign in here with the same email and password.</p>
           {driveMsg && <p className="setup-note">{driveMsg}</p>}
           {driveUrl && (
             <p className="setup-note">

@@ -141,7 +141,7 @@ export default function UsersPage() {
           <button className="icon-btn" onClick={load} title="Refresh"><RefreshCw size={18} /></button>
         </div>
 
-        {loading ? <p>Loading users...</p>
+        {loading ? <p className="task-empty">Loading users...</p>
           : error ? <p role="alert"><AlertCircle size={17} /> {error}</p>
           : shown.length === 0 ? (
             <div className="empty-state">

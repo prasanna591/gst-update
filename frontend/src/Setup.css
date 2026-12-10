@@ -369,3 +369,11 @@
   font-size: 15px;
   gap: 14px;
 }
+
+.setup-note {
+  margin: 0 0 14px;
+  color: #64748b;
+  font-size: 13.5px;
+  line-height: 1.55;
+}
+.setup-note:last-child { margin-bottom: 0; }

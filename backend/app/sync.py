@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 
 from app.auth import get_optional_user, require_admin
 from app.database import SessionLocal, data_dir, engine
+from app.local_config import write_env
 from app.oauth_config import client_id, client_secret, is_configured, sync_redirect_uri
 from app.models import Base, User
 from app.setup_token import require_setup_token, sync_setup_token
@@ -33,10 +34,26 @@ MAX_ZIP_FILE = 64 * 1024 * 1024
 MAX_ZIP_TOTAL = 256 * 1024 * 1024
 MAX_ZIP_RATIO = 60
 MAX_REMOTE_BYTES = MAX_ZIP_TOTAL + (1024 * 1024)
-IDENTITY_TABLES = {"users", "report_templates"}
+# Report templates stay per-laptop (they reference a local user id). The
+# users table is syncable too (opt-out via SYNC_ACCOUNTS=false): when enabled,
+# sign-in accounts (bcrypt password hashes) travel inside the same private
+# Drive snapshot so the same email/password works on every laptop.
+IDENTITY_TABLES = {"report_templates"}
 SHARED_TABLES = tuple(
     table for table in Base.metadata.sorted_tables if table.name not in IDENTITY_TABLES
 )
+
+
+def _accounts_sync_enabled() -> bool:
+    return os.getenv("SYNC_ACCOUNTS", "1").strip().lower() not in {"0", "false", "no", "off"}
+
+
+def _is_identity_table(name: str) -> bool:
+    return name == "report_templates" or (name == "users" and not _accounts_sync_enabled())
+
+
+def _sync_tables() -> tuple:
+    return tuple(table for table in SHARED_TABLES if not _is_identity_table(table.name))
 
 
 class StaleRevision(Exception):
@@ -109,7 +126,7 @@ def mark_dirty():
 # in the packaged app), so automatic sync is not limited to the desktop build.
 def _shared(objects) -> bool:
     return any(
-        hasattr(obj, "__table__") and obj.__table__.name not in IDENTITY_TABLES
+        hasattr(obj, "__table__") and not _is_identity_table(obj.__table__.name)
         for obj in objects
     )
 
@@ -249,7 +266,7 @@ def _read_tables() -> dict:
     inspector = inspect(engine)
     existing_tables = set(inspector.get_table_names())
     with engine.connect() as conn:
-        for table in SHARED_TABLES:
+        for table in _sync_tables():
             if table.name not in existing_tables:
                 tables[table.name] = []
                 continue
@@ -259,7 +276,8 @@ def _read_tables() -> dict:
                 tables[table.name] = []
                 continue
             rows = [dict(row) for row in conn.execute(select(*columns)).mappings().all()]
-            if table.name == "documents":
+            if table.name == "documents" and not _accounts_sync_enabled():
+                # Without synced users the uploader ids would dangle.
                 for row in rows:
                     if "uploaded_by" in row:
                         row["uploaded_by"] = None
@@ -273,7 +291,7 @@ def _write_sqlite(path: Path, tables: dict):
     try:
         Base.metadata.create_all(bind=legacy)
         with legacy.begin() as conn:
-            for table in SHARED_TABLES:
+            for table in _sync_tables():
                 rows = tables.get(table.name) or []
                 if rows:
                     conn.execute(table.insert(), rows)
@@ -332,14 +350,24 @@ def _reset_sequences(conn):
 
 
 def _restore_tables(raw: dict):
+    # Import sign-in accounts only when account sync is on here, or when this
+    # laptop has no accounts yet (first-time Drive restore during setup).
+    # Otherwise local users stay untouched and document uploaders are nulled.
+    restore_users = bool(raw.get("users")) and (
+        _accounts_sync_enabled() or _user_count() == 0
+    )
     with engine.begin() as conn:
         for table in reversed(SHARED_TABLES):
+            if table.name == "users" and not restore_users:
+                continue
             conn.execute(table.delete())
         for table in SHARED_TABLES:
+            if table.name == "users" and not restore_users:
+                continue
             rows = raw.get(table.name) or []
             allowed = {column.name for column in table.columns}
             clean = [{key: value for key, value in row.items() if key in allowed} for row in rows]
-            if table.name == "documents":
+            if table.name == "documents" and not restore_users:
                 for row in clean:
                     if "uploaded_by" in row:
                         row["uploaded_by"] = None
@@ -624,6 +652,7 @@ def public_state(*, authenticated: bool = False, include_internal: bool = False)
         "pending": bool(s["dirty"]),
         "version": s["version"],
         "needs_setup": _user_count() == 0,
+        "accounts_sync": _accounts_sync_enabled(),
     }
     if authenticated and connected and t.get("email"):
         result["email"] = t["email"]
@@ -806,3 +835,22 @@ def now():
 def resolve(data: Resolve):
     sync_now(force="drive" if data.keep == "drive" else "local", manual=True)
     return public_state()
+
+
+class AccountsSyncSetting(BaseModel):
+    enabled: bool
+
+
+@router.post("/accounts")
+def set_accounts_sync(data: AccountsSyncSetting):
+    """Toggle whether sign-in accounts travel in the Drive snapshot."""
+    value = "1" if data.enabled else "0"
+    os.environ["SYNC_ACCOUNTS"] = value
+    try:
+        write_env({"SYNC_ACCOUNTS": value})
+    except OSError:
+        pass
+    if data.enabled:
+        # Push promptly so the other laptops receive the accounts.
+        mark_dirty()
+    return public_state(include_internal=True)

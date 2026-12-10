@@ -231,12 +231,11 @@ nav { display: grid; gap: 4px; }
   justify-content: space-between;
   align-items: center;
   gap: 20px;
-  margin-bottom: 26px;
+  margin-bottom: 18px;
   padding-bottom: 18px;
-  border-bottom: 1px solid var(--line);
 }
 
-.topbar > div { display: flex; flex-direction: column; }
+.topbar-title { display: flex; flex-direction: column; }
 
 .crumb { color: var(--ink-mute); font-size: 12px; font-weight: 600; letter-spacing: .2px; text-transform: uppercase; }
 
@@ -255,7 +254,7 @@ h1 {
   font-size: 13px;
 }
 
-.topbar-actions { display: flex; align-items: center; gap: 10px; }
+.topbar-actions { display: flex; flex-direction: row; align-items: center; gap: 10px; margin-left: auto; }
 
 .page-actions-bar {
   display: flex;
@@ -263,7 +262,7 @@ h1 {
   align-items: center;
   flex-wrap: wrap;
   gap: 10px;
-  margin: -8px 0 18px;
+  margin: 0 0 18px;
 }
 
 .page-actions-bar:empty { display: none; }
@@ -1584,7 +1583,7 @@ p[role="alert"] {
 }
 
 /* ---------- Global search ---------- */
-.global-search { position: relative; margin: 0 0 0 16px; }
+.global-search { position: relative; margin: 0; }
 
 .gs-input {
   display: flex; align-items: center; gap: 8px;
@@ -1594,7 +1593,8 @@ p[role="alert"] {
   padding: 6px 10px;
   color: var(--ink-soft);
   transition: border-color .15s ease, box-shadow .15s ease;
-  min-width: 220px;
+  height: 40px;
+  width: 280px;
 }
 
 .gs-input:focus-within {
@@ -1897,6 +1897,7 @@ p[role="alert"] {
   .main-content { margin-left: 220px; width: calc(100% - 220px); padding: 26px 26px 32px; }
   .stats-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .date-chip { display: none; }
+  .gs-input { width: 220px; }
   .shell-topbar { margin: 0; width: 100%; }
 }
 
@@ -1906,7 +1907,10 @@ p[role="alert"] {
   .main-content { margin: 0; width: 100%; padding: 20px 16px 32px; }
   .stats-grid { grid-template-columns: 1fr; gap: 12px; }
   .topbar { flex-direction: column; align-items: stretch; gap: 14px; }
-  .topbar > div { flex-direction: column; align-items: stretch; gap: 10px; }
+  .topbar-title { gap: 10px; }
+  .topbar-actions { flex-direction: row; flex-wrap: wrap; margin-left: 0; }
+  .global-search { flex: 1 1 auto; }
+  .gs-input { width: 100%; min-width: 0; }
   .page-actions-bar { justify-content: flex-start; margin: 0 0 16px; }
   .calendar-panel { overflow-x: auto; }
   .calendar-grid { min-width: 680px; }

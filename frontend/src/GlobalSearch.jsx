@@ -45,6 +45,17 @@ export default function GlobalSearch() {
     return () => document.removeEventListener("mousedown", handleClick);
   }, []);
 
+  useEffect(() => {
+    const onKey = (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        inputRef.current?.querySelector("input")?.focus();
+      }
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, []);
+
   return (
     <div className="global-search" ref={inputRef}>
       <div className="gs-input">
@@ -52,8 +63,10 @@ export default function GlobalSearch() {
         <input
           className="gs-field"
           placeholder="Search clients, filings, fees&hellip;"
+          title="Search (Ctrl+K)"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
+          onKeyDown={(e) => { if (e.key === "Escape") { setOpen(false); e.currentTarget.blur(); } }}
           onFocus={() => { if (query.trim()) setOpen(results.length > 0); }}
         />
         {query.trim() && (

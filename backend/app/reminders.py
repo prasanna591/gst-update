@@ -14,13 +14,80 @@ router = APIRouter(prefix="/api/reminders", tags=["Reminders"])
 WINDOW = 7
 
 FESTIVALS_BY_RELIGION = {
-    "Hindu": [("Pongal", 1, 14), ("Tamil New Year", 4, 14), ("Diwali", 10, 20), ("Ayudha Pooja", 10, 10)],
-    "Muslim": [("Eid al-Fitr", 3, 30), ("Eid al-Adha", 6, 7), ("Milad-un-Nabi", 8, 25)],
+    "Hindu": [("Pongal", 1, 14), ("Holi", 3, 4), ("Tamil New Year", 4, 14), ("Ayudha Pooja", 10, 19), ("Diwali", 11, 8)],
+    "Muslim": [("Eid al-Fitr", 3, 21), ("Eid al-Adha", 5, 27), ("Muharram", 6, 26), ("Milad-un-Nabi", 8, 26)],
     "Christian": [("Christmas", 12, 25), ("Easter", 4, 5), ("New Year", 1, 1)],
-    "Sikh": [("Vaisakhi", 4, 14), ("Guru Nanak Jayanti", 11, 15)],
-    "Jain": [("Mahavir Jayanti", 4, 10), ("Paryushan", 8, 25)],
-    "Buddhist": [("Buddha Purnima", 5, 12)],
+    "Sikh": [("Vaisakhi", 4, 14), ("Guru Nanak Jayanti", 11, 24)],
+    "Jain": [("Mahavir Jayanti", 3, 31), ("Paryushan", 8, 25)],
+    "Buddhist": [("Buddha Purnima", 5, 1)],
 }
+
+# Movable lunar festivals move every year, so a fixed month/day drifts.
+# Overrides use the official India (gazetted holiday) date for that year;
+# years without an override fall back to the fixed month/day above.
+FESTIVAL_OVERRIDES = {
+    ("Holi", 2026): date(2026, 3, 4),
+    ("Muharram", 2026): date(2026, 6, 26),
+    ("Eid al-Fitr", 2026): date(2026, 3, 21),
+    ("Eid al-Adha", 2026): date(2026, 5, 27),
+    ("Milad-un-Nabi", 2026): date(2026, 8, 26),
+    ("Mahavir Jayanti", 2026): date(2026, 3, 31),
+    ("Buddha Purnima", 2026): date(2026, 5, 1),
+    ("Ayudha Pooja", 2026): date(2026, 10, 19),
+    ("Guru Nanak Jayanti", 2026): date(2026, 11, 24),
+    ("Diwali", 2026): date(2026, 11, 8),
+    ("Diwali", 2027): date(2027, 10, 29),
+}
+
+# Clients type religion free-text ("Hinduism", "Islam", ...). Map common
+# spellings/aliases to the canonical name used in FESTIVALS_BY_RELIGION so
+# festivals actually match.
+RELIGION_ALIASES = {
+    "hindu": "Hindu",
+    "hinduism": "Hindu",
+    "muslim": "Muslim",
+    "islam": "Muslim",
+    "islamic": "Muslim",
+    "christian": "Christian",
+    "christianity": "Christian",
+    "catholic": "Christian",
+    "protestant": "Christian",
+    "sikh": "Sikh",
+    "sikhism": "Sikh",
+    "jain": "Jain",
+    "jainism": "Jain",
+    "buddhist": "Buddhist",
+    "buddhism": "Buddhist",
+}
+
+
+def _canonical_religion(raw: str | None) -> str | None:
+    if not raw:
+        return None
+    normalized = " ".join(raw.strip().lower().split())
+    if not normalized:
+        return None
+    if normalized in RELIGION_ALIASES:
+        return RELIGION_ALIASES[normalized]
+    for alias, canonical in RELIGION_ALIASES.items():
+        if normalized.startswith(alias) or f" {alias}" in normalized or normalized.endswith(f" {alias}"):
+            return canonical
+    return None
+
+
+def _festival_date(name: str, year: int, month: int, day: int) -> date:
+    override = FESTIVAL_OVERRIDES.get((name, year))
+    if override:
+        return override
+    return date(year, month, min(day, calendar.monthrange(year, month)[1]))
+
+
+def _next_festival(name: str, month: int, day: int, today: date) -> date:
+    for year in (today.year, today.year + 1):
+        candidate = _festival_date(name, year, month, day)
+        if candidate >= today:
+            return candidate
+    return _festival_date(name, today.year + 2, month, day)
 
 
 class DateIn(BaseModel):
@@ -86,14 +153,24 @@ def next_occurrence(
 
 
 def _clean_phone(phone: str | None) -> str | None:
+    """Normalize to wa.me digits (country code, no punctuation).
+
+    Indian numbers typed as 98765 43210, 09876543210 or +91 98765 43210 all
+    become 919876543210. Anything that cannot be a full international number
+    returns None so the UI disables the button instead of opening a broken
+    WhatsApp link.
+    """
     if not phone:
         return None
-    digits = "".join(ch for ch in str(phone) if ch.isdigit() or ch == "+")
-    digits = digits.lstrip("+")
-    if not digits:
-        return None
-    if len(digits) == 10:
+    digits = "".join(ch for ch in str(phone) if ch.isdigit())
+    if digits.startswith("00"):
+        digits = digits[2:]
+    if len(digits) == 11 and digits.startswith("0"):
+        digits = "91" + digits[1:]
+    elif len(digits) == 10:
         digits = "91" + digits
+    if not (10 <= len(digits) <= 15):
+        return None
     return digits
 
 
@@ -116,6 +193,7 @@ def _with_wish(item: dict, client: Client | None):
     phone = _clean_phone(client.phone if client else None)
     message = _wish_message(item)
     item["phone"] = client.phone if client else None
+    item["whatsapp_phone"] = phone
     item["religion"] = client.religion if client else None
     item["whatsapp_url"] = f"https://wa.me/{phone}?text={quote(message)}" if phone else None
     item["whatsapp_message"] = message
@@ -138,19 +216,16 @@ def date_items(db: Session, today: date):
                 "notes": None, "client_id": c.id, "event_date": c.date_of_birth,
             }, c))
 
-        religion = (c.religion or "").strip().lower()
-        for rel_name, festivals in FESTIVALS_BY_RELIGION.items():
-            if religion != rel_name.lower():
-                continue
-            for name, month, day in festivals:
-                event = date(today.year, month, min(day, calendar.monthrange(today.year, month)[1]))
-                n = next_occurrence(event, today, "Yearly")
+        canonical = _canonical_religion(c.religion)
+        if canonical:
+            for name, month, day in FESTIVALS_BY_RELIGION.get(canonical, []):
+                n = _next_festival(name, month, day, today)
                 items.append(_with_wish({
-                    "key": f"f{c.id}-{rel_name}-{name}", "id": None, "source": "festival", "kind": "Festival",
+                    "key": f"f{c.id}-{canonical}-{name}", "id": None, "source": "festival", "kind": "Festival",
                     "title": f"{name} wishes", "festival": name,
                     "date": n, "days": (n - today).days, "client_name": c.client_name,
                     "repeat_yearly": True, "repeat_frequency": "Yearly", "repeat_interval": None,
-                    "notes": f"{rel_name} festival", "client_id": c.id, "event_date": event,
+                    "notes": f"{canonical} festival", "client_id": c.id, "event_date": n,
                 }, c))
 
     rows = db.query(ImportantDate).all()

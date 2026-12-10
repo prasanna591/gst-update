@@ -293,6 +293,7 @@ function AlertPreferencesSection({ notify, userId }) {
 
 function BrandingSection({ notify }) {
   const branding = useBranding();
+  const askConfirm = useConfirm();
   const fileRef = useRef(null);
   const [name, setName] = useState(branding.name);
   const [tagline, setTagline] = useState(branding.tagline);
@@ -337,6 +338,12 @@ function BrandingSection({ notify }) {
   }
 
   async function removeLogo() {
+    const ok = await askConfirm({
+      title: "Remove logo?",
+      message: "The logo will be removed from invoices, bills, reports and the app. This cannot be undone.",
+      confirmLabel: "Remove logo",
+    });
+    if (!ok) return;
     setBusy(true);
     try {
       await branding.removeLogo();
@@ -553,6 +560,15 @@ function DriveSection({ notify }) {
     } finally { setBusy(false); }
   }
 
+  function toggleAccounts(enabled) {
+    act(
+      () => api.post("/api/sync/accounts", { enabled }),
+      enabled
+        ? "Account sharing on — your accounts will sync with the backup."
+        : "Account sharing off — accounts stay on this laptop.",
+    );
+  }
+
   async function disconnectGoogle() {
     const ok = await askConfirm({
       title: "Disconnect Google?",
@@ -690,6 +706,18 @@ function DriveSection({ notify }) {
                 Disconnect
               </button>
             </div>
+            <label className="gd-accounts-toggle">
+              <input
+                type="checkbox"
+                checked={Boolean(st.accounts_sync)}
+                disabled={busy}
+                onChange={(e) => toggleAccounts(e.target.checked)}
+              />
+              <span>
+                <strong>Share sign-in accounts across my laptops</strong>
+                <small>Admin and staff accounts travel with the backup, so you sign in with the same email and password on every laptop. Passwords stay hashed inside your private Drive backup. Turn this off to keep accounts on this laptop only.</small>
+              </span>
+            </label>
           </>
         ) : (
           <ol className="gd-steps">
@@ -705,7 +733,7 @@ function DriveSection({ notify }) {
 
       <div className="gd-foot">
         <ShieldCheck size={16} />
-        Only this app can see its backup. Your other Google Drive files are never accessed. Login accounts and passwords stay on this laptop and are never synced.
+        Only this app can see its backup. Your other Google Drive files are never accessed. Sign-in accounts sync with the backup when account sharing is on (above), so the same email and password works on your laptops.
       </div>
     </div>
   );

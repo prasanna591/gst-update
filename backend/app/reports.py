@@ -10,11 +10,11 @@ from sqlalchemy import and_, func, true
 from sqlalchemy.orm import Session, joinedload
 
 from app.auth import get_current_user, get_db
-from app.models import Client, Document, Fee, Filing, ReportTemplate, Task, User
+from app.models import Client, Document, Expense, Fee, Filing, ReportTemplate, Task, User
 
 router = APIRouter(prefix="/api/reports", tags=["Reports"])
 
-SECTIONS = {"clients", "filings", "fees", "tasks", "documents", "summary"}
+SECTIONS = {"clients", "filings", "fees", "tasks", "documents", "summary", "financial"}
 DATE_SECTIONS = {"clients", "filings", "fees", "tasks", "documents"}
 STATUS_SECTIONS = {"filings", "fees", "tasks"}
 STATUS_VALUES = {
@@ -431,6 +431,74 @@ def _summary_counts(db, client_id):
     }
 
 
+def _shift_month(year: int, month: int, delta: int) -> tuple[int, int]:
+    total = (year * 12 + (month - 1)) + delta
+    return total // 12, total % 12 + 1
+
+
+def _financial_rows(db, start: date | None, end: date | None):
+    """Monthly income (fees received) vs expenses with a running net.
+
+    Defaults to the trailing 12 months ending today (or ``end``); caps the
+    series at 36 months. Income uses fee paid_amount/paid_date, matching the
+    Accounts summary totals.
+    """
+    end_d = end or date.today()
+    if start:
+        start_d = date(start.year, start.month, 1)
+    else:
+        y, m = _shift_month(end_d.year, end_d.month, -11)
+        start_d = date(y, m, 1)
+    if start_d > date(end_d.year, end_d.month, 1):
+        start_d = date(end_d.year, end_d.month, 1)
+    while (end_d.year - start_d.year) * 12 + (end_d.month - start_d.month) > 35:
+        y, m = _shift_month(start_d.year, start_d.month, 1)
+        start_d = date(y, m, 1)
+
+    month_income: dict[tuple[int, int], float] = {}
+    for f in db.query(Fee).all():
+        received = float(f.paid_amount or 0)
+        if received <= 0 or not f.paid_date or not (start_d <= f.paid_date <= end_d):
+            continue
+        key = (f.paid_date.year, f.paid_date.month)
+        month_income[key] = month_income.get(key, 0.0) + received
+
+    month_expenses: dict[tuple[int, int], float] = {}
+    for e in db.query(Expense).filter(
+        Expense.expense_date >= start_d, Expense.expense_date <= end_d
+    ).all():
+        if not e.expense_date:
+            continue
+        key = (e.expense_date.year, e.expense_date.month)
+        month_expenses[key] = month_expenses.get(key, 0.0) + float(e.amount or 0)
+
+    rows = []
+    cumulative = 0.0
+    year, month = start_d.year, start_d.month
+    while (year, month) <= (end_d.year, end_d.month):
+        income = round(month_income.get((year, month), 0.0), 2)
+        expenses = round(month_expenses.get((year, month), 0.0), 2)
+        net = round(income - expenses, 2)
+        cumulative = round(cumulative + net, 2)
+        rows.append(
+            {
+                "month": date(year, month, 1).strftime("%b %Y"),
+                "income": income,
+                "expenses": expenses,
+                "net": net,
+                "cumulative_net": cumulative,
+            }
+        )
+        year, month = _shift_month(year, month, 1)
+
+    totals = {
+        "income": round(sum(r["income"] for r in rows), 2),
+        "expenses": round(sum(r["expenses"] for r in rows), 2),
+        "net": round(sum(r["net"] for r in rows), 2),
+    }
+    return rows, totals
+
+
 @router.get("")
 def reports(
     section: str = Query(default="summary"),
@@ -479,6 +547,29 @@ def reports(
 
     start = _parse_date(from_date)
     end = _parse_date(to_date)
+
+    if section == "financial":
+        rows, totals = _financial_rows(db, start, end)
+        if format == "csv":
+            buffer = StringIO()
+            fieldnames = ["month", "income", "expenses", "net", "cumulative_net"]
+            writer = csv.DictWriter(buffer, fieldnames=fieldnames, extrasaction="ignore")
+            writer.writeheader()
+            for row in rows:
+                writer.writerow({_csv_value(k): _csv_value(v) for k, v in row.items()})
+            buffer.seek(0)
+            return StreamingResponse(
+                iter([buffer.getvalue()]),
+                media_type="text/csv",
+                headers={"Content-Disposition": 'attachment; filename="report-financial.csv"'},
+            )
+        return {
+            "section": section,
+            "rows": rows,
+            "count": len(rows),
+            "totals": totals,
+            "generated_at": datetime.utcnow().isoformat(),
+        }
 
     if section == "clients":
         query = db.query(Client)

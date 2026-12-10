@@ -34,7 +34,10 @@ def _load_secret_key() -> str:
 
 SECRET_KEY = _load_secret_key()
 ALGORITHM = "HS256"
-TOKEN_HOURS = 8
+# Personal desktop app: stay signed in for 30 days instead of forcing a
+# password re-entry every workday (8h). Tokens are still revoked instantly
+# on password change/reset or account deactivation via token_version.
+TOKEN_HOURS = 24 * 30
 DUMMY_HASH = bcrypt.hashpw(b"gst-dummy-password", bcrypt.gensalt()).decode()
 
 

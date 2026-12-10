@@ -425,7 +425,7 @@ export default function App() {
 
       <main className="main-content">
         <header className="topbar shell-topbar">
-          <div>
+          <div className="topbar-title">
             <span className="crumb">Workspace</span>
             <h1>{pageTitle}</h1>
           </div>
@@ -640,7 +640,7 @@ export default function App() {
       ) : (
         <>
         <header className="topbar">
-          <div>
+          <div className="topbar-title">
             <span className="crumb">Workspace</span>
             <h1>Page not found</h1>
             <p>The page you requested does not exist.</p>
@@ -668,7 +668,6 @@ export default function App() {
                   ["business_name", "Business name *", true],
                   ["phone", "Mobile number *", true],
                   ["email", "Email"],
-                  ["religion", "Religion *", true],
                   ["gstin", "GSTIN"],
                   ["pan", "PAN"],
                   ["business_registration", "Business registration"],
@@ -682,6 +681,22 @@ export default function App() {
                     />
                   </label>
                 ))}
+                <label>
+                  Religion *
+                  <input
+                    required
+                    list="religion-options"
+                    value={form.religion}
+                    onChange={(e) => setField("religion", e.target.value)}
+                    placeholder="e.g. Hindu"
+                  />
+                  <datalist id="religion-options">
+                    {["Hindu", "Muslim", "Christian", "Sikh", "Jain", "Buddhist", "Other"].map((r) => (
+                      <option key={r} value={r} />
+                    ))}
+                  </datalist>
+                  <small className="muted">Festival wishes go only to clients of the matching religion.</small>
+                </label>
                 <label>
                   Referred by
                   <input

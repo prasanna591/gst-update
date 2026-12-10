@@ -249,7 +249,9 @@ export default function Login() {
           </button>
 
           <p className="login-note">
-            New accounts are created by an administrator.
+            On a new laptop, restore from Google Drive during setup to sign in
+            with the same email and password — or create a fresh admin account
+            during first-time setup.
           </p>
         </form>
       </main>

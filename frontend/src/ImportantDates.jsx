@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import {
   Plus, Pencil, Trash2, X, Cake, Building2, Sparkles, AlarmClock, Bell, MessageCircle,
-  CalendarDays, CalendarClock, CalendarRange, Search,
+  CalendarDays, CalendarClock, CalendarRange, Search, Copy, Check, Users,
 } from "lucide-react";
 import api, { apiErrorMessage } from "./api";
 import DetailCard from "./DetailCard";
@@ -29,6 +29,34 @@ const wishLabel = (i) => {
   return "WhatsApp wish";
 };
 
+// Mirror of the backend wa.me normalization: digits only, Indian 10-digit
+// and leading-zero numbers get the 91 country code, 10–15 digits required.
+function normalizePhone(phone) {
+  if (!phone) return null;
+  let digits = String(phone).replace(/\D/g, "");
+  if (digits.startsWith("00")) digits = digits.slice(2);
+  if (digits.length === 11 && digits.startsWith("0")) digits = `91${digits.slice(1)}`;
+  else if (digits.length === 10) digits = `91${digits}`;
+  return digits.length >= 10 && digits.length <= 15 ? digits : null;
+}
+const digitsOf = (i) => i?.whatsapp_phone || normalizePhone(i?.phone);
+const canWish = (i) => Boolean(digitsOf(i));
+
+function applyTemplate(tpl, item, nameOverride) {
+  const name = nameOverride ?? item?.client_name ?? "";
+  return tpl
+    .replaceAll("{{name}}", name)
+    .replaceAll("{{festival}}", item?.festival || item?.title || "")
+    .replaceAll("{{title}}", item?.title || "");
+}
+function templateFor(kind, item, nameOverride) {
+  try {
+    const saved = localStorage.getItem(`waTpl:${kind}`);
+    if (saved) return applyTemplate(saved, item, nameOverride);
+  } catch { /* storage unavailable */ }
+  return null;
+}
+
 function when(days) {
   if (days < 0) return { text: `${-days} day${days === -1 ? "" : "s"} ago`, cls: "past" };
   if (days === 0) return { text: "Today", cls: "today" };
@@ -49,6 +77,8 @@ export default function ImportantDates() {
   const [form, setForm] = useState(null);
   const [editId, setEditId] = useState(null);
   const [detail, setDetail] = useState(null);
+  const [wish, setWish] = useState(null);
+  const [copiedKey, setCopiedKey] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
 
@@ -123,13 +153,70 @@ export default function ImportantDates() {
     }
   };
 
-  function sendWish(i) {
-    if (!i.whatsapp_url) {
-      setError("Add the client's phone number to send a WhatsApp wish.");
-      return;
-    }
-    window.open(i.whatsapp_url, "_blank", "noopener,noreferrer");
+  function openWish(i) {
+    setError("");
+    const text = templateFor(i.kind, i) || i.whatsapp_message || "";
+    setWish({ item: i, group: null, text, saveTpl: false });
   }
+
+  function openGroupWish(group) {
+    setError("");
+    const sample = group.clients[0] || {};
+    const text = templateFor("Festival", sample, "everyone")
+      || `Warm wishes to you and your family on ${group.festival}. May it bring happiness and prosperity.`;
+    setWish({ item: null, group, text, saveTpl: false });
+  }
+
+  function sendWishNow() {
+    if (!wish) return;
+    const text = wish.text.trim();
+    if (!text) { setError("Please write a wish message first."); return; }
+    const kind = wish.group ? "Festival" : wish.item.kind;
+    let url;
+    if (wish.group) {
+      // No number: WhatsApp opens its chat picker so the user can choose a
+      // group, broadcast list or individual contact.
+      url = `https://wa.me/?text=${encodeURIComponent(text)}`;
+    } else {
+      const digits = digitsOf(wish.item);
+      if (!digits) { setError("Add a valid phone number to this client to send a WhatsApp wish."); return; }
+      url = `https://wa.me/${digits}?text=${encodeURIComponent(text)}`;
+    }
+    if (wish.saveTpl) {
+      let tpl = text;
+      if (!wish.group && wish.item.client_name) tpl = tpl.split(wish.item.client_name).join("{{name}}");
+      try { localStorage.setItem(`waTpl:${kind}`, tpl); } catch { /* storage unavailable */ }
+    }
+    setWish(null);
+    window.open(url, "_blank", "noopener,noreferrer");
+  }
+
+  async function copyNumbers(group) {
+    const numbers = [...new Set(group.clients.map((c) => digitsOf(c)).filter(Boolean))];
+    if (!numbers.length) { setError("No valid phone numbers in this group yet."); return; }
+    try {
+      await navigator.clipboard.writeText(numbers.join(", "));
+      setCopiedKey(`${group.festival}|${group.date}`);
+      setTimeout(() => setCopiedKey(""), 2000);
+    } catch {
+      setError("Could not copy numbers automatically — please copy them from each client.");
+    }
+  }
+
+  // Festivals in the next 7 days, grouped so clients of that religion can be
+  // wished together (group chat / broadcast) or one by one.
+  const festivalGroups = (() => {
+    const map = new Map();
+    for (const i of items) {
+      if (i.kind !== "Festival" || i.days < 0 || i.days > 7) continue;
+      const key = `${i.festival}|${i.date}`;
+      if (!map.has(key)) {
+        map.set(key, { festival: i.festival, religion: i.religion || "—", date: i.date, days: i.days, clients: [] });
+      }
+      map.get(key).clients.push(i);
+    }
+    return [...map.values()].sort((a, b) => a.days - b.days);
+  })();
 
   return (
     <div className="page-content">
@@ -147,6 +234,43 @@ export default function ImportantDates() {
           </article>
         ))}
       </section>
+
+      {festivalGroups.map((group) => (
+        <section className="panel festival-panel" key={`${group.festival}|${group.date}`}>
+          <div className="festival-head">
+            <div className="kind-ico k-festival"><Sparkles size={18} /></div>
+            <div>
+              <h2>{group.festival} wishes</h2>
+              <p>{group.religion} clients · {fmt(group.date)} · {when(group.days).text} · {group.clients.length} client{group.clients.length === 1 ? "" : "s"}</p>
+            </div>
+            <div className="festival-actions">
+              <button className="secondary-btn" onClick={() => copyNumbers(group)}>
+                {copiedKey === `${group.festival}|${group.date}` ? <><Check size={15} /> Numbers copied</> : <><Copy size={15} /> Copy numbers</>}
+              </button>
+              <button className="primary-btn" onClick={() => openGroupWish(group)}>
+                <Users size={16} /> Send to WhatsApp group
+              </button>
+            </div>
+          </div>
+          <div className="festival-clients">
+            {group.clients.map((c) => (
+              <span className="festival-chip" key={c.key}>
+                {c.client_name}
+                <button
+                  className="icon-btn sm"
+                  title={canWish(c) ? wishLabel(c) : "Client phone number missing or invalid"}
+                  onClick={() => openWish(c)}
+                  disabled={!canWish(c)}
+                  aria-label={`${wishLabel(c)} to ${c.client_name}`}
+                >
+                  <MessageCircle size={14} />
+                </button>
+              </span>
+            ))}
+          </div>
+          <p className="muted festival-hint">“Send to WhatsApp group” opens WhatsApp’s chat picker — choose a group or broadcast list there. “Copy numbers” copies all client numbers for a new broadcast list.</p>
+        </section>
+      ))}
 
       <section className="panel">
         <div className="panel-tools">
@@ -199,9 +323,9 @@ export default function ImportantDates() {
                           {i.client_id && (
                             <button
                               className="icon-btn sm"
-                              title={i.whatsapp_url ? wishLabel(i) : "Client phone number missing"}
-                              onClick={() => sendWish(i)}
-                              disabled={!i.whatsapp_url}
+                              title={canWish(i) ? wishLabel(i) : "Client phone number missing or invalid"}
+                              onClick={() => openWish(i)}
+                              disabled={!canWish(i)}
                             >
                               <MessageCircle size={15} />
                             </button>
@@ -282,6 +406,47 @@ export default function ImportantDates() {
         </div>
       )}
 
+      {wish && (
+        <div className="modal-backdrop" onClick={() => setWish(null)}>
+          <section className="modal wish-modal" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-heading">
+              <div>
+                <h2>{wish.group ? `Send ${wish.group.festival} wish` : wishLabel(wish.item)}</h2>
+                <p>
+                  {wish.group
+                    ? `WhatsApp will open its chat picker — choose the ${wish.group.religion} client group or broadcast list.`
+                    : `To ${wish.item.client_name} (${wish.item.phone || "no phone number"})`}
+                </p>
+              </div>
+              <button className="icon-btn" onClick={() => setWish(null)} aria-label="Close"><X /></button>
+            </div>
+            <div className="form-grid">
+              <label className="full-width">Wish message
+                <textarea rows="4" autoFocus value={wish.text} onChange={(e) => setWish({ ...wish, text: e.target.value })} />
+              </label>
+            </div>
+            {!wish.group && !canWish(wish.item) && (
+              <p className="muted wish-hint">This client has no valid phone number. Add one on the client form to enable WhatsApp.</p>
+            )}
+            <label className="wish-tpl">
+              <input
+                type="checkbox"
+                checked={wish.saveTpl}
+                onChange={(e) => setWish({ ...wish, saveTpl: e.target.checked })}
+              />
+              Save as my default template for {wish.group ? "Festival" : wish.item.kind} wishes
+            </label>
+            {error && <p role="alert">{error}</p>}
+            <div className="modal-actions">
+              <button type="button" className="secondary-btn" onClick={() => setWish(null)}>Cancel</button>
+              <button type="button" className="primary-btn" onClick={sendWishNow} disabled={!wish.group && !canWish(wish.item)}>
+                <MessageCircle size={16} /> {wish.group ? "Open WhatsApp group" : "Send via WhatsApp"}
+              </button>
+            </div>
+          </section>
+        </div>
+      )}
+
       <DetailCard
         detail={detail ? {
           title: detail.title,
@@ -302,7 +467,7 @@ export default function ImportantDates() {
         actions={detail ? (
           <div className="row-actions">
             {detail.client_id && (
-              <button className="secondary-btn" onClick={() => sendWish(detail)} disabled={!detail.whatsapp_url}>
+              <button className="secondary-btn" onClick={() => { setDetail(null); openWish(detail); }} disabled={!canWish(detail)}>
                 <MessageCircle size={15} /> {wishLabel(detail)}
               </button>
             )}

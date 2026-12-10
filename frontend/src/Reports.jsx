@@ -14,10 +14,16 @@ import {
   Save,
   SlidersHorizontal,
   Trash2,
+  TrendingDown,
+  TrendingUp,
   Users,
+  Wallet,
 } from "lucide-react";
+import { Link, useLocation } from "react-router-dom";
 import api, { apiErrorMessage } from "./api";
+import { downloadXlsx } from "./excel";
 import { useBranding } from "./brandingContext";
+import { useConfirm } from "./confirmContext";
 import DetailCard from "./DetailCard";
 import "./App.css";
 
@@ -26,6 +32,7 @@ const SECTIONS = [
   { value: "clients", label: "Clients", icon: Users },
   { value: "filings", label: "GST Filings", icon: FileText },
   { value: "fees", label: "Fees", icon: IndianRupee },
+  { value: "financial", label: "Financial", icon: Wallet },
   { value: "tasks", label: "Tasks", icon: ListChecks },
   { value: "documents", label: "Documents", icon: FileText },
 ];
@@ -84,6 +91,9 @@ const EMPTY_FILTERS = {
 
 function sectionFilters(section, source = {}) {
   const merged = { ...EMPTY_FILTERS, ...source };
+  if (section === "financial") {
+    return { ...EMPTY_FILTERS, from_date: merged.from_date, to_date: merged.to_date };
+  }
   if (section === "summary" || !DATE_FIELD_OPTIONS[section]) {
     return { ...EMPTY_FILTERS };
   }
@@ -101,8 +111,10 @@ function sectionFilters(section, source = {}) {
 
 export default function Reports() {
   const branding = useBranding();
+  const askConfirm = useConfirm();
+  const location = useLocation();
   const [clients, setClients] = useState([]);
-  const [section, setSection] = useState("summary");
+  const [section, setSection] = useState(location.state?.section === "financial" ? "financial" : "summary");
   const [filters, setFilters] = useState(EMPTY_FILTERS);
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(false);
@@ -189,6 +201,14 @@ export default function Reports() {
     setNotice(null);
     loadReports(false, nextSection, EMPTY_FILTERS);
   };
+
+  // Deep link from Income & Expense ("Financial report" button).
+  useEffect(() => {
+    if (location.state?.section === "financial" && section !== "financial") {
+      changeSection("financial");
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [location.state?.section, section]);
 
   const downloadReport = async () => {
     setDownloading(true);
@@ -287,6 +307,14 @@ export default function Reports() {
 
   const deleteTemplate = async () => {
     if (!selectedTemplate) return;
+    const ok = await askConfirm({
+      title: "Delete report template?",
+      message: templateName
+        ? `Template "${templateName}" will be deleted. This cannot be undone.`
+        : "This template will be deleted. This cannot be undone.",
+      confirmLabel: "Delete",
+    });
+    if (!ok) return;
     setError("");
     setNotice(null);
     try {
@@ -341,11 +369,16 @@ export default function Reports() {
     );
   };
 
-  const formatValue = (value) => {
+  const formatValue = (value, name) => {
     if (value === null || value === undefined) return "—";
     if (typeof value === "boolean") return value ? "Yes" : "No";
+    const moneyKeys = ["income", "expenses", "net", "cumulative_net", "amount", "paid_amount", "balance", "received", "outstanding"];
+    if (name && moneyKeys.includes(name) && typeof value === "number") {
+      return `INR ${value.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+    }
     return value;
   };
+  const inr = (n) => `INR ${Number(n || 0).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
   const openDetail = (row, index) => {
     setDetail({
@@ -353,7 +386,7 @@ export default function Reports() {
       subtitle: SECTIONS.find((item) => item.value === section)?.label || "Report",
       rows: visibleFields.map((name) => [
         name.replace(/_/g, " ").replace(/\b\w/g, (ch) => ch.toUpperCase()),
-        formatValue(row[name]),
+        formatValue(row[name], name),
       ]),
     });
   };
@@ -390,9 +423,23 @@ export default function Reports() {
     { icon: <BarChart3 size={18} />, label: "Fees paid", value: data?.fees?.paid ?? 0, desc: "Paid fee records" },
   ];
 
+  const downloadExcel = () => {
+    if (!tableRows.length) return;
+    const headers = visibleFields.map((name) => name.replace(/_/g, " ").replace(/\b\w/g, (ch) => ch.toUpperCase()));
+    const rows = [
+      headers,
+      ...tableRows.map((row) => visibleFields.map((name) => {
+        const value = row[name];
+        if (typeof value === "boolean") return value ? "Yes" : "No";
+        return value === null || value === undefined ? "" : value;
+      })),
+    ];
+    downloadXlsx(`report-${section}.xlsx`, [{ name: sectionLabel, rows }]);
+  };
+
   return (
     <div className="page reports-page">
-      <p className="page-subtitle">Generate filtered reports for clients, filings, fees, tasks and documents.</p>
+      <p className="page-subtitle">Generate filtered reports for clients, filings, fees, finances, tasks and documents.</p>
 
       {error && (
         <div className="report-error" role="alert">
@@ -471,9 +518,14 @@ export default function Reports() {
               )}
             </button>
             {section !== "summary" && (
-              <button className="secondary-btn" onClick={downloadReport} disabled={busy}>
-                <Download size={16} /> {downloading ? "Downloading…" : "Download CSV"}
-              </button>
+              <>
+                <button className="secondary-btn" onClick={downloadReport} disabled={busy}>
+                  <Download size={16} /> {downloading ? "Downloading…" : "Download CSV"}
+                </button>
+                <button className="secondary-btn" onClick={downloadExcel} disabled={busy || !tableRows.length}>
+                  <Download size={16} /> Download Excel
+                </button>
+              </>
             )}
             <button className="secondary-btn" onClick={printReport} disabled={!data || busy}>
               <Printer size={16} /> Print custom
@@ -498,6 +550,7 @@ export default function Reports() {
         <div className="report-controls">
           {section !== "summary" && (
             <>
+              {section !== "financial" && (
               <label className="report-field">
                 <span>Client</span>
                 <select
@@ -511,6 +564,7 @@ export default function Reports() {
                   ))}
                 </select>
               </label>
+              )}
 
               {statusOptions.length > 0 && (
                 <label className="report-field">
@@ -576,6 +630,7 @@ export default function Reports() {
                   onChange={(e) => setFilters({ ...filters, to_date: e.target.value })}
                 />
               </label>
+              {section !== "financial" && (
               <label className="report-field">
                 <span>Group by</span>
                 <select
@@ -589,6 +644,7 @@ export default function Reports() {
                   ))}
                 </select>
               </label>
+              )}
 
               {fieldNames.length > 0 && (
                 <details className="report-columns">
@@ -632,6 +688,29 @@ export default function Reports() {
         </section>
       )}
 
+      {section === "financial" && data?.totals && !loading && (
+        <>
+          <section className="stats-grid">
+            {[
+              { icon: <TrendingUp size={18} />, label: "Income received", value: inr(data.totals.income), desc: "Client fees received in period" },
+              { icon: <TrendingDown size={18} />, label: "Expenses", value: inr(data.totals.expenses), desc: "Business expenses in period" },
+              { icon: <Wallet size={18} />, label: "Net", value: inr(data.totals.net), desc: data.totals.net >= 0 ? "Profit / surplus" : "Loss / deficit" },
+            ].map((card) => (
+              <article key={card.label} className="report-stat-card">
+                <div className="report-stat-icon">{card.icon}</div>
+                <div className="report-stat-value">{card.value}</div>
+                <div className="report-stat-label">{card.label}</div>
+                <div className="report-stat-desc">{card.desc}</div>
+              </article>
+            ))}
+          </section>
+          <p className="page-note">
+            Monthly income vs expenses with a running net.{" "}
+            <Link to="/accounts" style={{ fontWeight: 600 }}>Manage income &amp; expenses →</Link>
+          </p>
+        </>
+      )}
+
       {loading && (
         <div className="report-loading" role="status">
           <Loader2 size={16} className="report-spinner" /> Generating report&hellip;
@@ -669,7 +748,7 @@ export default function Reports() {
                     }}
                   >
                     {visibleFields.map((name) => (
-                      <td key={name}>{formatValue(row[name])}</td>
+                      <td key={name}>{formatValue(row[name], name)}</td>
                     ))}
                   </tr>
                 ))}
@@ -731,7 +810,7 @@ export default function Reports() {
                 {tableRows.map((row, index) => (
                   <tr key={index}>
                     {visibleFields.map((name) => (
-                      <td key={name}>{formatValue(row[name])}</td>
+                      <td key={name}>{formatValue(row[name], name)}</td>
                     ))}
                   </tr>
                 ))}

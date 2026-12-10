@@ -28,16 +28,21 @@ from app.security import (
 
 router = APIRouter(prefix="/api/auth", tags=["Auth"])
 
-MAX_ATTEMPTS = 5
-LOCK_SECONDS = 15 * 60
+# Office-friendly throttling: a few mistypes must not lock someone out of
+# their workday. 10 tries per email/device, then a short 5-minute pause
+# (the message tells the user exactly when to retry).
+MAX_ATTEMPTS = 10
+LOCK_SECONDS = 5 * 60
 GLOBAL_ATTEMPTS = 40
 GLOBAL_WINDOW = 15 * 60
 failed_logins: dict[str, list[float]] = {}
 logger = logging.getLogger(__name__)
 RESET_CODES_FILE = data_dir() / "reset_codes.json"
 RESET_LOCK = threading.Lock()
-STAFF_ACCESS_ENABLED = os.getenv("STAFF_ACCESS_ENABLED", "").strip().lower() in {
-    "1", "true", "yes", "on",
+# Staff accounts are enabled by default (admins create them for their team);
+# set STAFF_ACCESS_ENABLED=false in the app config to disable staff sign-in.
+STAFF_ACCESS_ENABLED = os.getenv("STAFF_ACCESS_ENABLED", "1").strip().lower() not in {
+    "0", "false", "no", "off",
 }
 STAFF_DISABLED_MESSAGE = "Staff access is currently disabled. Use an Admin account."
 

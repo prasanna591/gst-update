@@ -34,7 +34,10 @@ export default function Root() {
     return <div className="boot-screen" style={{ padding: 24, textAlign: "center" }}>{setupError}</div>;
   }
   if (!user && needsSetup) {
-    return <Setup onDone={() => setNeedsSetup(false)} />;
+    // Reloading re-checks the session: the setup response signs the new
+    // admin in (cookie), so they land straight in the app. If anything
+    // failed, this falls back to the login screen.
+    return <Setup onDone={() => window.location.reload()} />;
   }
   if (!user) return <Login />;
   return <App />;

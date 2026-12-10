@@ -14,6 +14,9 @@ const isDev = !app.isPackaged;
 const TRUSTED_ORIGIN = isDev ? "http://127.0.0.1:5173" : "http://127.0.0.1:8077";
 const BLOCKED_PROTOCOLS = new Set(["file:", "javascript:", "data:", "blob:"]);
 const EXTERNAL_HOSTS = new Set(["accounts.google.com", "oauth2.googleapis.com"]);
+// WhatsApp deep links (wa.me) are opened straight in the system browser so
+// "send wish" actually navigates instead of being silently denied.
+const WHATSAPP_HOSTS = new Set(["wa.me", "api.whatsapp.com", "web.whatsapp.com", "www.whatsapp.com"]);
 const projectRoot = path.resolve(__dirname, "../..");
 const HEALTH_URL = "http://127.0.0.1:8077/api/health";
 const devPython = path.join(projectRoot, "venv_build", "Scripts", "python.exe");
@@ -50,6 +53,14 @@ function isAllowedExternalUrl(parsed) {
     parsed &&
       parsed.protocol === "https:" &&
       EXTERNAL_HOSTS.has(parsed.hostname.toLowerCase())
+  );
+}
+
+function isWhatsAppUrl(parsed) {
+  return Boolean(
+    parsed &&
+      parsed.protocol === "https:" &&
+      WHATSAPP_HOSTS.has(parsed.hostname.toLowerCase())
   );
 }
 
@@ -276,6 +287,10 @@ async function createWindow() {
     const parsed = parseUrl(url);
     if (!parsed || isBlockedProtocol(parsed)) return { action: "deny" };
     if (isTrustedUrl(parsed)) return { action: "allow" };
+    if (isWhatsAppUrl(parsed)) {
+      shell.openExternal(parsed.href).catch((error) => console.error("Could not open WhatsApp:", error));
+      return { action: "deny" };
+    }
     if (!isAllowedExternalUrl(parsed)) return { action: "deny" };
 
     dialog.showMessageBox(mainWindow, {

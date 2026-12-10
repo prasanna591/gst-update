@@ -380,3 +380,178 @@ tr.row-today td:first-child { box-shadow: inset 4px 0 0 #dc2626; }
 }
 .svc-check small { font-weight:400; color:#64748b; font-size:12px; }
 .svc-item > input[type=number] { height:36px; border:1px solid #dbe1ec; border-radius:8px; padding:0 10px; }
+
+/* ---------- Form controls: consistent everywhere ----------
+   Base element styles (low specificity, so .form-grid / .search-box /
+   .login-card / .sf rules still win). This covers controls that live
+   outside those containers — toolbar filters, Settings forms, dialogs —
+   which previously rendered as raw browser widgets. */
+input, select, textarea {
+  padding: 9px 12px;
+  border: 1px solid #d1d5db;
+  border-radius: 6px;
+  background: #fff;
+  color: #0f172a;
+  font: inherit;
+  font-size: 13.5px;
+  line-height: 1.4;
+}
+input:focus, select:focus, textarea:focus { border-color: #0f766e; outline: 0; }
+input::placeholder, textarea::placeholder { color: #94a3b8; }
+input:disabled, select:disabled, textarea:disabled { opacity: .55; background: #f8fafc; cursor: not-allowed; }
+select { cursor: pointer; }
+input[type="checkbox"], input[type="radio"] {
+  width: 17px; height: 17px; flex: none;
+  padding: 0; border: 0; background: transparent;
+  accent-color: #0f766e; cursor: pointer;
+}
+input.dx-check { width: 20px; height: 20px; }
+.svc-check input { width: 18px; height: 18px; }
+input[type="color"] { padding: 2px; height: 40px; cursor: pointer; }
+/* Borderless inputs inside composite boxes keep their own padding. */
+.gs-input input, .notif-search input { padding: 0; }
+
+/* Labels that stack text above their control (toolbars, settings forms). */
+.toolbar label, .settings-stack label, .gd-grid label, .template-top label {
+  display: grid; gap: 6px;
+  color: #0f172a; font-size: 12.5px; font-weight: 600;
+}
+.toolbar label { flex: 0 1 200px; min-width: 150px; }
+.toolbar label input, .toolbar label select,
+.settings-stack label input,
+.template-top label input, .template-top label select { width: 100%; min-width: 0; }
+.stage-control select { min-height: 38px; }
+
+/* Checkbox/radio labels inside form grids sit on one line (no stretched box). */
+.form-grid label:has(> input[type="checkbox"]),
+.form-grid label:has(> input[type="radio"]) { display: flex; align-items: center; gap: 8px; }
+.form-grid label:has(> input[type="checkbox"]) input,
+.form-grid label:has(> input[type="radio"]) input { width: auto; }
+
+/* ---------- Classes used in JSX that had no styles ---------- */
+.back-link { display: inline-flex; align-items: center; gap: 6px; margin-bottom: 14px;
+  color: #0f766e; font-size: 13px; font-weight: 600; }
+.back-link:hover { color: #115e59; text-decoration: underline; }
+.user-info { flex: 1; min-width: 0; }
+.user-email { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.name-link { color: inherit; cursor: pointer; }
+.name-link:hover strong { color: #0f766e; }
+.invoice-notice { width: min(520px, 92vw); }
+.invoice-actions { display: flex; flex-wrap: wrap; gap: 10px; margin: 2px 0 16px; }
+.report-template-controls { align-items: flex-end; }
+.gs-field { flex: 1; min-width: 0; }
+.template-fields .wide { grid-column: 1 / -1; }
+
+/* ---------- Shell topbar alignment ----------
+   One row: title left; search, bell and page action right-aligned at a
+   uniform 40px height on every page. (Previously .topbar > div forced the
+   actions container into a column and each control had a different height.) */
+.shell-topbar .topbar-actions { flex-direction: row; align-items: center; }
+.shell-topbar .topbar-actions > * { height: 40px; }
+.shell-topbar .primary-btn { height: 40px; padding-top: 0; padding-bottom: 0; }
+.shell-topbar .icon-btn { width: 40px; height: 40px; }
+.shell-topbar .global-search { height: 40px; }
+.shell-topbar .gs-input { height: 100%; }
+.shell-topbar .bell-wrap { align-items: center; }
+
+/* ---------- Page actions bar (below the topbar) ---------- */
+.page-actions-bar .primary-btn,
+.page-actions-bar .secondary-btn { height: 40px; padding-top: 0; padding-bottom: 0; }
+.page-actions-bar .icon-btn { width: 40px; height: 40px; }
+
+/* ---------- Readability & finishing touches ---------- */
+/* Small/helper text was slate-400 (#94a3b8, ~2.9:1 contrast); darken to
+   slate-500 (#64748b, ~4.8:1) so labels stay legible. */
+.muted { color: #64748b; }
+.gd-cell small { color: #64748b; }
+.settings-section-label { color: #64748b; }
+.fp-steps { color: #64748b; }
+.rule-name small { color: #64748b; }
+
+::selection { background: #ccfbf1; }
+
+/* Slim, theme-matched scrollbars inside scrollable regions. */
+.modal::-webkit-scrollbar, .table-wrap::-webkit-scrollbar,
+.notif-list::-webkit-scrollbar, .gs-dropdown::-webkit-scrollbar { width: 8px; height: 8px; }
+.modal::-webkit-scrollbar-thumb, .table-wrap::-webkit-scrollbar-thumb,
+.notif-list::-webkit-scrollbar-thumb, .gs-dropdown::-webkit-scrollbar-thumb {
+  background: #cbd5e1; border-radius: 999px; }
+.modal::-webkit-scrollbar-track, .table-wrap::-webkit-scrollbar-track,
+.notif-list::-webkit-scrollbar-track, .gs-dropdown::-webkit-scrollbar-track { background: transparent; }
+
+/* Gentle page-entry motion (disabled under reduced-motion below). */
+.page-content { animation: page-in .18s ease-out; }
+@keyframes page-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: .01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: .01ms !important;
+  }
+  .report-spinner { animation-duration: .8s !important; animation-iteration-count: infinite !important; }
+}
+
+/* ---------- Income & expense (financial analysis) ---------- */
+.page-content > .panel + .panel,
+.page-content > .panel + .dash-grid,
+.page-content > .dash-grid + .panel { margin-top: 18px; }
+.fin-toolbar { margin: 0 0 4px; }
+.fin-period-note { align-self: center; font-size: 12.5px; font-weight: 600; }
+
+.delta-chip { display: inline-flex; align-items: center; margin-left: 6px; padding: 1px 7px;
+  border-radius: 999px; font-size: 10.5px; font-weight: 700; white-space: nowrap; }
+.delta-chip.good { background: #dcfce7; color: #15803d; }
+.delta-chip.bad { background: #fee2e2; color: #b91c1c; }
+.delta-chip.flat { background: #f1f5f9; color: #64748b; }
+
+.trend-legend { display: flex; gap: 14px; font-size: 11.5px; color: #64748b; font-weight: 600; }
+.trend-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 5px; }
+.trend-legend .lg-income { background: #0f766e; }
+.trend-legend .lg-expense { background: #d97706; }
+.trend-chart { display: flex; align-items: flex-end; gap: 8px; padding-top: 8px; }
+.trend-col { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.trend-bars { display: flex; align-items: flex-end; gap: 3px; height: 132px; width: 100%; justify-content: center; }
+.trend-bar { width: 11px; min-height: 0; border-radius: 3px 3px 0 0; }
+.trend-bar.income { background: #0f766e; }
+.trend-bar.expense { background: #d97706; }
+.trend-month { font-size: 10.5px; color: #64748b; font-weight: 600; white-space: nowrap; }
+
+.bar-list { display: grid; gap: 12px; margin-top: 4px; }
+.bar-row { display: grid; grid-template-columns: minmax(110px, 1fr) 2fr auto; gap: 10px; align-items: center; font-size: 12.5px; }
+.bar-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; color: #0f172a; }
+.bar-track { height: 8px; border-radius: 999px; background: #eef2f7; overflow: hidden; }
+.bar-fill { height: 100%; border-radius: 999px; background: #0f766e; }
+.bar-fill.gold { background: #d97706; }
+.bar-val { font-weight: 700; color: #0f172a; white-space: nowrap; }
+.bar-pct { color: #64748b; font-weight: 600; margin-left: 4px; }
+@media (max-width: 760px) {
+  .bar-row { grid-template-columns: minmax(80px, 1fr) 1.4fr auto; }
+  .trend-bar { width: 7px; }
+  .trend-month { font-size: 9.5px; }
+}
+
+/* ---------- Festival wishes & WhatsApp ---------- */
+.festival-panel { border-color: #fde68a; background: linear-gradient(180deg, #fffbeb, #ffffff); }
+.festival-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.festival-head h2 { margin: 0; font-size: 17px; font-weight: 700; color: #0f172a; }
+.festival-head p { margin: 3px 0 0; font-size: 12.5px; color: #64748b; }
+.festival-actions { margin-left: auto; display: flex; gap: 8px; flex-wrap: wrap; }
+.festival-clients { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+.festival-chip { display: inline-flex; align-items: center; gap: 4px; padding: 4px 4px 4px 12px;
+  border: 1px solid #e5e9f2; border-radius: 999px; background: #fff;
+  font-size: 12.5px; font-weight: 600; color: #0f172a; }
+.festival-chip .icon-btn { width: 26px; height: 26px; border: 0; box-shadow: none; color: #0f766e; }
+.festival-chip .icon-btn:hover { background: #f0fdfa; color: #115e59; }
+.festival-chip .icon-btn:disabled { color: #94a3b8; opacity: .6; }
+.festival-hint { margin: 12px 0 0; font-size: 12px; }
+.wish-modal { width: min(560px, 94vw); }
+.wish-hint { margin: 10px 0 0; font-size: 12.5px; }
+.wish-tpl { display: flex; align-items: center; gap: 8px; margin-top: 14px; font-size: 13px; font-weight: 600; color: #0f172a; cursor: pointer; }
+@media (max-width: 760px) {
+  .festival-actions { margin-left: 0; width: 100%; }
+}
+.gd-accounts-toggle { display: flex; align-items: flex-start; gap: 10px; cursor: pointer; }
+.gd-accounts-toggle input { margin-top: 2px; }
+.gd-accounts-toggle strong { display: block; font-size: 13.5px; color: #0f172a; }
+.gd-accounts-toggle small { display: block; margin-top: 2px; font-size: 12.5px; line-height: 1.5; color: #64748b; font-weight: 400; }

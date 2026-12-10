@@ -60,21 +60,88 @@ def summary(
     for e in expense_rows:
         by_category[e.category] = by_category.get(e.category, 0.0) + float(e.amount or 0)
 
-    recent_income = (
+    # Trailing-12-month cash flow for the trend chart (context independent of
+    # the KPI period): income grouped by fee paid_date, expenses by date.
+    end_d = to_date or date.today()
+    start_d = date(end_d.year, end_d.month, 1)
+    for _ in range(11):
+        start_d = (
+            date(start_d.year - 1, 12, 1)
+            if start_d.month == 1
+            else date(start_d.year, start_d.month - 1, 1)
+        )
+    month_income: dict[tuple[int, int], float] = {}
+    for f in fees:
+        received = float(f.paid_amount or 0)
+        if received <= 0 or not f.paid_date or not (start_d <= f.paid_date <= end_d):
+            continue
+        key = (f.paid_date.year, f.paid_date.month)
+        month_income[key] = month_income.get(key, 0.0) + received
+    month_expenses: dict[tuple[int, int], float] = {}
+    trend_expenses = db.query(Expense).filter(
+        Expense.expense_date >= start_d, Expense.expense_date <= end_d
+    ).all()
+    for e in trend_expenses:
+        if not e.expense_date:
+            continue
+        key = (e.expense_date.year, e.expense_date.month)
+        month_expenses[key] = month_expenses.get(key, 0.0) + float(e.amount or 0)
+    monthly = []
+    year, month = start_d.year, start_d.month
+    while (year, month) <= (end_d.year, end_d.month):
+        monthly.append(
+            {
+                "month": f"{year:04d}-{month:02d}",
+                "label": date(year, month, 1).strftime("%b %Y"),
+                "income": round(month_income.get((year, month), 0.0), 2),
+                "expenses": round(month_expenses.get((year, month), 0.0), 2),
+            }
+        )
+        month += 1
+        if month == 13:
+            year += 1
+            month = 1
+
+    # Top income clients within the selected period.
+    by_client: dict[int, float] = {}
+    for f, received, _ in income_rows:
+        by_client[f.client_id] = by_client.get(f.client_id, 0.0) + received
+    client_names = {}
+    if by_client:
+        client_names = {
+            cid: name
+            for cid, name in db.query(Client.id, Client.client_name)
+            .filter(Client.id.in_(list(by_client)))
+            .all()
+        }
+    income_by_client = [
+        {
+            "client_id": cid,
+            "client_name": client_names.get(cid, "—"),
+            "amount": round(amount, 2),
+        }
+        for cid, amount in sorted(by_client.items(), key=lambda x: -x[1])[:8]
+    ]
+
+    recent_income_q = (
         db.query(Fee, Client.client_name)
         .join(Client, Client.id == Fee.client_id)
         .filter(Fee.paid_amount > 0)
-        .order_by(Fee.paid_date.desc(), Fee.id.desc())
-        .limit(8)
-        .all()
     )
-    recent_expenses = (
-        db.query(Expense, Auditor.name)
-        .outerjoin(Auditor, Auditor.id == Expense.auditor_id)
-        .order_by(Expense.expense_date.desc(), Expense.id.desc())
-        .limit(8)
-        .all()
+    if from_date:
+        recent_income_q = recent_income_q.filter(Fee.paid_date >= from_date)
+    if to_date:
+        recent_income_q = recent_income_q.filter(Fee.paid_date <= to_date)
+    recent_income = recent_income_q.order_by(Fee.paid_date.desc(), Fee.id.desc()).limit(8).all()
+
+    recent_expenses_q = db.query(Expense, Auditor.name).outerjoin(
+        Auditor, Auditor.id == Expense.auditor_id
     )
+    if from_date:
+        recent_expenses_q = recent_expenses_q.filter(Expense.expense_date >= from_date)
+    if to_date:
+        recent_expenses_q = recent_expenses_q.filter(Expense.expense_date <= to_date)
+    recent_expenses = recent_expenses_q.order_by(Expense.expense_date.desc(), Expense.id.desc()).limit(8).all()
 
     return {
         "income_total": income_total,
@@ -96,6 +163,8 @@ def summary(
             for f, name in recent_income
         ],
         "recent_expenses": [_expense_out(e, name) for e, name in recent_expenses],
+        "monthly": monthly,
+        "income_by_client": income_by_client,
     }
 
 

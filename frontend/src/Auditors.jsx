@@ -3,6 +3,7 @@ import {
   Plus, Search, Pencil, X, RefreshCw, UserCheck, CheckCircle2, AlertCircle, IndianRupee, Trash2,
 } from "lucide-react";
 import api from "./api";
+import { useConfirm } from "./confirmContext";
 import DetailCard from "./DetailCard";
 
 const emptyForm = {
@@ -11,6 +12,7 @@ const emptyForm = {
 };
 
 export default function Auditors() {
+  const askConfirm = useConfirm();
   const [auditors, setAuditors] = useState([]);
   const [clients, setClients] = useState([]);
   const [search, setSearch] = useState("");
@@ -130,6 +132,15 @@ export default function Auditors() {
 
   async function deletePayment(paymentId) {
     if (!paying) return;
+    const payment = payments.find((p) => p.id === paymentId);
+    const ok = await askConfirm({
+      title: "Delete auditor payment?",
+      message: payment
+        ? `Payment of INR ${Number(payment.amount || 0).toLocaleString("en-IN")} will be deleted. This also removes the matching expense. This cannot be undone.`
+        : "This payment will be deleted. This also removes the matching expense. This cannot be undone.",
+      confirmLabel: "Delete",
+    });
+    if (!ok) return;
     try {
       await api.delete(`/api/auditors/${paying.id}/payments/${paymentId}`);
       setPayments((p) => p.filter((x) => x.id !== paymentId));

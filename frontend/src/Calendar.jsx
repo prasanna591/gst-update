@@ -273,7 +273,7 @@ export default function Calendar() {
           <div><h2>Agenda</h2><p>Everything scheduled for {label}.</p></div>
         </div>
         {loading ? (
-          <p>Loading...</p>
+          <p className="task-empty">Loading...</p>
         ) : monthEvents.length === 0 ? (
           <div className="empty-state"><CalendarDays size={22} /><p>Nothing scheduled this month.</p></div>
         ) : (
