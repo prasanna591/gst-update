@@ -78,9 +78,9 @@ export default function Dashboard() {
     setFailed(false);
     try {
       const [c, a, f, t, fe, d] = await Promise.all([
-        api.get("/api/clients/"),
-        api.get("/api/auditors/"),
-        api.get("/api/filings/"),
+        api.get("/api/clients/").catch(() => ({ data: [] })),
+        api.get("/api/auditors/").catch(() => ({ data: [] })),
+        api.get("/api/filings/").catch(() => ({ data: [] })),
         api.get("/api/tasks/").catch(() => ({ data: [] })),
         api.get("/api/fees/").catch(() => ({ data: [] })),
         api.get("/api/reminders/dates").catch(() => ({ data: [] })),

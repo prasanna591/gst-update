@@ -286,6 +286,10 @@ async function createWindow() {
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
     const parsed = parseUrl(url);
     if (!parsed || isBlockedProtocol(parsed)) return { action: "deny" };
+    if (parsed.protocol === "mailto:" || parsed.protocol === "tel:") {
+      shell.openExternal(parsed.href).catch((error) => console.error("Could not open external link:", error));
+      return { action: "deny" };
+    }
     if (isTrustedUrl(parsed)) return { action: "allow" };
     if (isWhatsAppUrl(parsed)) {
       shell.openExternal(parsed.href).catch((error) => console.error("Could not open WhatsApp:", error));
@@ -308,13 +312,23 @@ async function createWindow() {
     return { action: "deny" };
   });
 
+  const openExternalProtocols = (url) => {
+    if (url.startsWith("mailto:") || url.startsWith("tel:")) {
+      shell.openExternal(url).catch((error) => console.error("Could not open external link:", error));
+      return true;
+    }
+    return false;
+  };
+
   mainWindow.webContents.on("will-navigate", (event, url) => {
+    if (openExternalProtocols(url)) { event.preventDefault(); return; }
     if (!isAllowedNavigation(url, mainWindow.webContents.getURL())) {
       event.preventDefault();
     }
   });
 
   mainWindow.webContents.on("will-frame-navigate", (event, details) => {
+    if (openExternalProtocols(details.url)) { event.preventDefault(); return; }
     if (!isAllowedNavigation(details.url, mainWindow.webContents.getURL())) {
       event.preventDefault();
     }

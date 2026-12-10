@@ -1,7 +1,6 @@
 from datetime import date
 
 from sqlalchemy import Column, Integer, String, Text, Boolean, Date, DateTime, ForeignKey, Numeric, func
-from app.database import engine
 
 from sqlalchemy.orm import declarative_base
 
@@ -136,6 +135,9 @@ class User(Base):
     password_hash = Column(String(255), nullable=False)
     token_version = Column(Integer, nullable=False, default=0)
     role = Column(String(10), nullable=False, default="Staff")
+    # JSON list of feature keys this Staff user may use; NULL = all features.
+    # Admins always have full access regardless of this value.
+    features = Column(Text, nullable=True)
     is_active = Column(Boolean, nullable=False, default=True)
 
 

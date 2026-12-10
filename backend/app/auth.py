@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 from app.database import SessionLocal, data_dir
 from app.local_config import restrict_path
 from app.models import User
-from app.schemas import LoginRequest, LoginResponse, PasswordChange, PasswordText, UserResponse
+from app.schemas import FEATURE_KEYS, FeaturesList, LoginRequest, LoginResponse, PasswordChange, PasswordText, UserResponse
 from app.security import (
     DUMMY_HASH,
     SECRET_KEY,
@@ -45,6 +45,40 @@ STAFF_ACCESS_ENABLED = os.getenv("STAFF_ACCESS_ENABLED", "1").strip().lower() no
     "0", "false", "no", "off",
 }
 STAFF_DISABLED_MESSAGE = "Staff access is currently disabled. Use an Admin account."
+
+
+def parse_features(raw) -> list[str] | None:
+    """Stored staff feature restriction: None means all features allowed."""
+    if raw is None:
+        return None
+    if isinstance(raw, list):
+        return [f for f in raw if f in FEATURE_KEYS]
+    try:
+        parsed = json.loads(raw)
+    except (ValueError, TypeError):
+        return None
+    if not isinstance(parsed, list):
+        return None
+    return [f for f in parsed if f in FEATURE_KEYS]
+
+
+def user_has_feature(user, feature: str) -> bool:
+    if user.role == "Admin":
+        return True
+    allowed = parse_features(getattr(user, "features", None))
+    return allowed is None or feature in allowed
+
+
+def require_feature(feature: str):
+    def dep(user: User = Depends(get_current_user)):
+        if not user_has_feature(user, feature):
+            raise HTTPException(
+                status_code=403,
+                detail=f"Your account does not include the {feature} feature. Ask an administrator if you need it.",
+            )
+        return user
+
+    return dep
 
 
 def _client(request: Request) -> str:
@@ -399,6 +433,7 @@ class RegisterRequest(BaseModel):
     full_name: str = Field(min_length=2, max_length=100)
     email: EmailStr
     password: PasswordText
+    features: FeaturesList = None
 
 
 @router.post("/register", status_code=201)
@@ -419,6 +454,7 @@ def register(
         full_name=data.full_name.strip(), email=email,
         password_hash=hash_password(data.password),
         token_version=0,
+        features=json.dumps(data.features) if data.features is not None else None,
         role="Staff", is_active=True,
     ))
     db.commit()

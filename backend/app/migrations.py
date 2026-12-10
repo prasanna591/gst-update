@@ -24,9 +24,10 @@ _COLUMNS = {
     "notification_rules": {
         "notify_time": ("VARCHAR(5) NOT NULL DEFAULT '09:00'", "VARCHAR(5) NOT NULL DEFAULT '09:00'"),
     },
-    "users": {
-        "token_version": ("INTEGER NOT NULL DEFAULT 0", "INTEGER NOT NULL DEFAULT 0"),
-    },
+"users": {
+"token_version": ("INTEGER NOT NULL DEFAULT 0", "INTEGER NOT NULL DEFAULT 0"),
+"features": ("TEXT", "TEXT"),
+},
     "tasks": {
         "due_time": ("VARCHAR(5)", "VARCHAR(5)"),
         "service_id": ("INTEGER", "INTEGER"),

@@ -18,7 +18,6 @@ from app.setup_token import (
     ensure_setup_token,
     invalidate_setup_token,
     require_setup_token,
-    setup_token_path,
     sync_setup_token,
 )
 

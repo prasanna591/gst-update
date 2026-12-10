@@ -134,6 +134,11 @@ def _activity(db: Session, fee: Fee, kind: str, message: str, when: date | None 
     ))
 
 
+def _client_name(db: Session, fee: Fee) -> str:
+    client = db.get(Client, fee.client_id)
+    return client.client_name if client else "Client"
+
+
 def _payments_for(db: Session, fee_id: int) -> list[FeePayment]:
     return (
         db.query(FeePayment)
@@ -422,7 +427,7 @@ def create_fee(data: FeeIn, db: Session = Depends(get_db)):
     _activity(db, fee, "created", f"Fee created for {fee.purpose}.")
     db.commit()
     db.refresh(fee)
-    return out(fee, db.get(Client, fee.client_id).client_name, payments=[])
+    return out(fee, _client_name(db, fee), payments=[])
 
 
 @router.get("/{fee_id}/details")
@@ -477,7 +482,7 @@ def add_payment(fee_id: int, data: PaymentIn, db: Session = Depends(get_db)):
     db.refresh(fee)
     return {
         "payment": _payment_out(payment),
-        "fee": out(fee, db.get(Client, fee.client_id).client_name, invoice, payments),
+        "fee": out(fee, _client_name(db, fee), invoice, payments),
         "invoice_id": invoice.id if invoice else None,
         "invoice_no": invoice.invoice_no if invoice else None,
         "details": _details(db, fee),
@@ -502,7 +507,7 @@ def delete_payment(fee_id: int, payment_id: int, db: Session = Depends(get_db)):
     db.commit()
     db.refresh(fee)
     return {
-        "fee": out(fee, db.get(Client, fee.client_id).client_name, _invoice_for(db, fee.id), payments),
+        "fee": out(fee, _client_name(db, fee), _invoice_for(db, fee.id), payments),
         "deleted_payment": deleted_payment,
     }
 
@@ -546,7 +551,7 @@ def extend_due(fee_id: int, data: ExtendDueIn, db: Session = Depends(get_db)):
     return {
         "days_extended": days,
         "tasks_postponed": postponed,
-        "fee": out(fee, db.get(Client, fee.client_id).client_name, _invoice_for(db, fee.id)),
+        "fee": out(fee, _client_name(db, fee), _invoice_for(db, fee.id)),
         "details": _details(db, fee),
     }
 

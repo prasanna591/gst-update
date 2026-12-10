@@ -33,7 +33,7 @@ else:
         if env_file.exists():
             load_dotenv(env_file, override=False)
 
-from app.auth import get_current_user, router as auth_router
+from app.auth import get_current_user, require_feature, router as auth_router
 from app.database import SessionLocal, check_database
 from app.clients import router as clients_router
 from app.auditors import router as auditors_router
@@ -179,19 +179,19 @@ app.include_router(auth_router)
 app.include_router(oauth_router)
 app.include_router(google_auth_router)
 app.include_router(users_router)
-app.include_router(clients_router, dependencies=[Depends(get_current_user)])
-app.include_router(auditors_router, dependencies=[Depends(get_current_user)])
-app.include_router(accounts_router, dependencies=[Depends(get_current_user)])
-app.include_router(filings_router, dependencies=[Depends(get_current_user)])
-app.include_router(fees_router, dependencies=[Depends(get_current_user)])
-app.include_router(tasks_router, dependencies=[Depends(get_current_user)])
-app.include_router(reminders_router, dependencies=[Depends(get_current_user)])
-app.include_router(documents_router, dependencies=[Depends(get_current_user)])
-app.include_router(services_router, dependencies=[Depends(get_current_user)])
+app.include_router(clients_router, dependencies=[Depends(get_current_user), Depends(require_feature("clients"))])
+app.include_router(auditors_router, dependencies=[Depends(get_current_user), Depends(require_feature("auditors"))])
+app.include_router(accounts_router, dependencies=[Depends(get_current_user), Depends(require_feature("accounts"))])
+app.include_router(filings_router, dependencies=[Depends(get_current_user), Depends(require_feature("filings"))])
+app.include_router(fees_router, dependencies=[Depends(get_current_user), Depends(require_feature("fees"))])
+app.include_router(tasks_router, dependencies=[Depends(get_current_user), Depends(require_feature("tasks"))])
+app.include_router(reminders_router, dependencies=[Depends(get_current_user), Depends(require_feature("dates"))])
+app.include_router(documents_router, dependencies=[Depends(get_current_user), Depends(require_feature("documents"))])
+app.include_router(services_router, dependencies=[Depends(get_current_user), Depends(require_feature("services"))])
 app.include_router(search_router)
-app.include_router(invoices_router, dependencies=[Depends(get_current_user)])
+app.include_router(invoices_router, dependencies=[Depends(get_current_user), Depends(require_feature("invoices"))])
 app.include_router(notifications_router, dependencies=[Depends(get_current_user)])
-app.include_router(reports_router, dependencies=[Depends(get_current_user)])
+app.include_router(reports_router, dependencies=[Depends(get_current_user), Depends(require_feature("reports"))])
 app.include_router(setup_router)
 app.include_router(branding_public_router)
 app.include_router(branding_router)

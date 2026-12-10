@@ -1,6 +1,7 @@
 
 from datetime import date, datetime
 
+import json
 import re
 from typing import Annotated, Literal
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validator
@@ -20,6 +21,33 @@ PasswordText = Annotated[
     Field(min_length=8, max_length=128),
     AfterValidator(_validate_password_bytes),
 ]
+
+# Feature keys a Staff account may be restricted to. None = all features.
+FEATURE_KEYS = {
+    "clients",
+    "auditors",
+    "services",
+    "filings",
+    "fees",
+    "invoices",
+    "tasks",
+    "dates",
+    "accounts",
+    "reports",
+    "documents",
+}
+
+
+def _validate_features(value):
+    if value is None:
+        return None
+    unknown = [f for f in value if f not in FEATURE_KEYS]
+    if unknown:
+        raise ValueError(f"Unknown features: {', '.join(sorted(set(unknown)))}")
+    return list(dict.fromkeys(value))
+
+
+FeaturesList = Annotated[list[str] | None, AfterValidator(_validate_features)]
 
 
 class ClientBase(BaseModel):
@@ -158,6 +186,7 @@ class UserCreate(BaseModel):
     email: str = Field(min_length=3, max_length=255)
     password: PasswordText
     role: Literal["Admin", "Staff"] = "Staff"
+    features: FeaturesList = None
 
 
 class UserResponse(BaseModel):
@@ -166,8 +195,22 @@ class UserResponse(BaseModel):
     email: str
     role: str
     is_active: bool
+    features: list[str] | None = None
 
     model_config = ConfigDict(from_attributes=True)
+
+    @field_validator("features", mode="before")
+    @classmethod
+    def _parse_features(cls, value):
+        if value is None or isinstance(value, list):
+            return value
+        if isinstance(value, str):
+            try:
+                parsed = json.loads(value)
+            except ValueError:
+                return None
+            return parsed if isinstance(parsed, list) else None
+        return None
 
 
 class TokenResponse(BaseModel):
@@ -200,6 +243,8 @@ class UserUpdate(BaseModel):
     role: Literal["Admin", "Staff"]
     is_active: bool
     password: PasswordText | None = None
+    # Omit to leave unchanged; null = all features; [] = no features.
+    features: FeaturesList = None
 
 
 class PasswordChange(BaseModel):

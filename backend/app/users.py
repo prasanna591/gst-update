@@ -1,6 +1,8 @@
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
+import json
+
 from app.auth import STAFF_ACCESS_ENABLED, get_db, require_admin
 from app.models import User
 from app.schemas import UserCreate, UserResponse, UserUpdate
@@ -41,6 +43,7 @@ def create_user(
         email=email,
         password_hash=hash_password(data.password),
         role=data.role,
+        features=json.dumps(data.features) if data.features is not None else None,
     )
     db.add(user)
     db.commit()
@@ -90,6 +93,8 @@ def update_user(
     user.full_name = data.full_name.strip()
     user.role = data.role
     user.is_active = data.is_active
+    if "features" in data.model_fields_set:
+        user.features = json.dumps(data.features) if data.features is not None else None
     if data.password:
         user.password_hash = hash_password(data.password)
         bump_token_version(user)

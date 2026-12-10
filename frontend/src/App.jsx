@@ -20,6 +20,7 @@ import Services from "./Services";
 import Reports from "./Reports";
 import Accounts from "./Accounts";
 import Calendar from "./Calendar";
+import { featureForPath, userCan } from "./features";
 import { useAuth } from "./authContext";
 import { useConfirm } from "./confirmContext";
 import { useBranding } from "./brandingContext";
@@ -69,6 +70,10 @@ export default function App() {
     if (pathname === "/users") return "User management";
     return "Workspace";
   })();
+
+  const requiredFeature = featureForPath(pathname);
+  const restricted = Boolean(requiredFeature && !userCan(user, requiredFeature));
+  const can = (feature) => userCan(user, feature);
 
   useEffect(() => {
     if (!menuOpen) return;
@@ -374,18 +379,18 @@ export default function App() {
         <p className="nav-heading">Workspace</p>
         <nav onClick={() => setMenuOpen(false)}>
           <NavLink className="nav-item" to="/" end><LayoutDashboard size={18} /> Dashboard</NavLink>
-          <NavLink className="nav-item" to="/calendar"><CalendarDays size={18} /> Calendar</NavLink>
-          <NavLink className="nav-item" to="/dates"><Gift size={18} /> Important dates</NavLink>
-          <NavLink className="nav-item" to="/tasks"><ListChecks size={18} /> Tasks <NavBadge kind="tasks" /></NavLink>
-          <NavLink className="nav-item" to="/clients"><Users size={18} /> Clients</NavLink>
-          <NavLink className="nav-item" to="/auditors"><UserCheck size={18} /> Auditors</NavLink>
-          <NavLink className="nav-item" to="/services"><Briefcase size={18} /> Services</NavLink>
-          <NavLink className="nav-item" to="/filings"><CalendarDays size={18} /> GST filings</NavLink>
-          <NavLink className="nav-item" to="/fees"><IndianRupee size={18} /> Fees <NavBadge kind="fees" /></NavLink>
-          <NavLink className="nav-item" to="/invoices"><ReceiptText size={18} /> Invoices</NavLink>
-          <NavLink className="nav-item" to="/documents"><FileText size={18} /> Documents</NavLink>
-          <NavLink className="nav-item" to="/reports"><BarChart3 size={18} /> Reports</NavLink>
-          <NavLink className="nav-item" to="/accounts"><IndianRupee size={18} /> Income & expense</NavLink>
+          {can("dates") && <NavLink className="nav-item" to="/calendar"><CalendarDays size={18} /> Calendar</NavLink>}
+          {can("dates") && <NavLink className="nav-item" to="/dates"><Gift size={18} /> Important dates</NavLink>}
+          {can("tasks") && <NavLink className="nav-item" to="/tasks"><ListChecks size={18} /> Tasks <NavBadge kind="tasks" /></NavLink>}
+          {can("clients") && <NavLink className="nav-item" to="/clients"><Users size={18} /> Clients</NavLink>}
+          {can("auditors") && <NavLink className="nav-item" to="/auditors"><UserCheck size={18} /> Auditors</NavLink>}
+          {can("services") && <NavLink className="nav-item" to="/services"><Briefcase size={18} /> Services</NavLink>}
+          {can("filings") && <NavLink className="nav-item" to="/filings"><CalendarDays size={18} /> GST filings</NavLink>}
+          {can("fees") && <NavLink className="nav-item" to="/fees"><IndianRupee size={18} /> Fees <NavBadge kind="fees" /></NavLink>}
+          {can("invoices") && <NavLink className="nav-item" to="/invoices"><ReceiptText size={18} /> Invoices</NavLink>}
+          {can("documents") && <NavLink className="nav-item" to="/documents"><FileText size={18} /> Documents</NavLink>}
+          {can("reports") && <NavLink className="nav-item" to="/reports"><BarChart3 size={18} /> Reports</NavLink>}
+          {can("accounts") && <NavLink className="nav-item" to="/accounts"><IndianRupee size={18} /> Income &amp; expense</NavLink>}
           <NavLink className="nav-item" to="/settings"><Settings size={18} /> Settings</NavLink>
           {user?.role === "Admin" && (
             <NavLink className="nav-item" to="/users"><ShieldCheck size={18} /> Users</NavLink>
@@ -440,7 +445,16 @@ export default function App() {
         </div>
         </header>
 
-        {pathname.startsWith("/clients/") ? (
+        {restricted ? (
+          <section className="panel">
+            <div className="empty-state">
+              <div className="empty-icon"><ShieldCheck size={26} /></div>
+              <h3>Access restricted</h3>
+              <p>Your account doesn&apos;t include this area. Ask an administrator if you need it.</p>
+              <Link className="primary-btn" to="/">Go to dashboard</Link>
+            </div>
+          </section>
+        ) : pathname.startsWith("/clients/") ? (
           <ClientDetail />
         ) : pathname === "/auditors" ? (
         <Auditors />

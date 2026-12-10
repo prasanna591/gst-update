@@ -1,16 +1,16 @@
 import csv
 import json
-from datetime import date, datetime, time
+from datetime import date, datetime
 from io import StringIO
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import and_, func, true
-from sqlalchemy.orm import Session, joinedload
+from sqlalchemy.orm import Session
 
 from app.auth import get_current_user, get_db
-from app.models import Client, Document, Expense, Fee, Filing, ReportTemplate, Task, User
+from app.models import Client, Document, Expense, Fee, Filing, ReportTemplate, Task
 
 router = APIRouter(prefix="/api/reports", tags=["Reports"])
 

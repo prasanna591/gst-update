@@ -246,13 +246,12 @@ def delete_document(
             detail="Stored document path is invalid",
         )
 
-    try:
-        path.unlink(missing_ok=True)
-    except OSError as exc:
-        raise HTTPException(
-            status_code=500,
-            detail="Could not remove the stored file",
-        ) from exc
-
     db.delete(doc)
     db.commit()
+
+    # Remove the file after the row is gone; a failed unlink only leaves an
+    # orphan file, which is harmless compared to a row pointing at nothing.
+    try:
+        path.unlink(missing_ok=True)
+    except OSError:
+        pass

@@ -555,3 +555,11 @@ input[type="color"] { padding: 2px; height: 40px; cursor: pointer; }
 .gd-accounts-toggle input { margin-top: 2px; }
 .gd-accounts-toggle strong { display: block; font-size: 13.5px; color: #0f172a; }
 .gd-accounts-toggle small { display: block; margin-top: 2px; font-size: 12.5px; line-height: 1.5; color: #64748b; font-weight: 400; }
+
+/* ---------- Staff feature selection ---------- */
+.feat-title { display: block; margin-bottom: 6px; color: #0f172a; font-size: 12.5px; font-weight: 600; }
+.feat-box { border: 1px solid #e5e9f2; border-radius: 12px; padding: 12px 14px; background: #f8fafc; display: grid; gap: 10px; }
+.feat-all { display: flex; align-items: center; gap: 8px; font-size: 13.5px; font-weight: 700; color: #0f172a; cursor: pointer; }
+.feat-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 8px 14px; }
+.feat-grid label { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 500; color: #334155; cursor: pointer; }
+.feat-box small { font-size: 12px; line-height: 1.5; }

@@ -5,7 +5,38 @@ import {
 } from "lucide-react";
 import api from "./api";
 import DetailCard from "./DetailCard";
+import { FEATURES, describeFeatures } from "./features";
 import { useAuth } from "./authContext";
+
+function FeatureChecklist({ value, onChange }) {
+  const all = value === null || value === undefined;
+  const selected = all ? FEATURES.map(([key]) => key) : value;
+  function toggle(key, checked) {
+    const next = checked ? [...selected, key] : selected.filter((k) => k !== key);
+    onChange(next.length === FEATURES.length ? null : next);
+  }
+  return (
+    <div className="feat-box">
+      <label className="feat-all">
+        <input
+          type="checkbox"
+          checked={all}
+          onChange={(e) => onChange(e.target.checked ? null : FEATURES.map(([key]) => key))}
+        />
+        All features
+      </label>
+      <div className="feat-grid">
+        {FEATURES.map(([key, label]) => (
+          <label key={key}>
+            <input type="checkbox" checked={selected.includes(key)} onChange={(e) => toggle(key, e.target.checked)} />
+            {label}
+          </label>
+        ))}
+      </div>
+      <small className="muted">Untick areas this staff member should not use. Changes apply on their next sign-in and sync to your other laptops.</small>
+    </div>
+  );
+}
 
 export default function UsersPage() {
   const { user: me } = useAuth();
@@ -19,9 +50,10 @@ export default function UsersPage() {
   const [busy, setBusy] = useState(false);
   const [modalError, setModalError] = useState("");
   const [addOpen, setAddOpen] = useState(false);
-  const [newUser, setNewUser] = useState({ full_name: "", email: "", password: "", role: "Admin" });
+  const [newUser, setNewUser] = useState({ full_name: "", email: "", password: "", role: "Staff", features: null });
   const [createError, setCreateError] = useState("");
-  const [staffEnabled, setStaffEnabled] = useState(false);
+  const [featTarget, setFeatTarget] = useState(null);
+  const [featValue, setFeatValue] = useState(null);
   const [detail, setDetail] = useState(null);
 
   async function load() {
@@ -37,11 +69,6 @@ export default function UsersPage() {
     }
   }
   useEffect(() => { load(); }, []);
-  useEffect(() => {
-    api.get("/api/auth/config")
-      .then((r) => setStaffEnabled(Boolean(r.data.staff_enabled)))
-      .catch(() => {});
-  }, []);
 
   function notify(type, message) {
     setToast({ type, message });
@@ -78,14 +105,38 @@ export default function UsersPage() {
         email: newUser.email.trim(),
         password: newUser.password,
         role: newUser.role,
+        features: newUser.role === "Staff" ? newUser.features : null,
       });
       notify("success", `${newUser.full_name.trim()} can now sign in.`);
       setAddOpen(false);
-      setNewUser({ full_name: "", email: "", password: "", role: "Admin" });
+      setNewUser({ full_name: "", email: "", password: "", role: "Staff", features: null });
       await load();
     } catch (err) {
       const d = err.response?.data?.detail;
       setCreateError(typeof d === "string" ? d : "Could not create this user.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function saveFeatures(e) {
+    e.preventDefault();
+    if (!featTarget) return;
+    setBusy(true);
+    setModalError("");
+    try {
+      await api.put(`/api/users/${featTarget.id}`, {
+        full_name: featTarget.full_name,
+        role: featTarget.role,
+        is_active: featTarget.is_active,
+        features: featValue,
+      });
+      notify("success", `Features updated for ${featTarget.full_name}.`);
+      setFeatTarget(null);
+      await load();
+    } catch (err) {
+      const d = err.response?.data?.detail;
+      setModalError(typeof d === "string" ? d : "Could not update features.");
     } finally {
       setBusy(false);
     }
@@ -110,7 +161,7 @@ export default function UsersPage() {
   const cards = [
     { label: "Total users", value: users.length, note: "All accounts", icon: Users, tone: "blue", card: "" },
     { label: "Admins", value: admins, note: "Full access", icon: ShieldCheck, tone: "violet", card: "c-violet" },
-    { label: "Staff", value: users.length - admins, note: staffEnabled ? "Standard access" : "Access paused", icon: UserCheck, tone: "green", card: "c-green" },
+    { label: "Staff", value: users.length - admins, note: "Limited by features", icon: UserCheck, tone: "green", card: "c-green" },
     { label: "Disabled", value: disabled, note: "Cannot sign in", icon: UserX, tone: "orange", card: "c-gold" },
   ];
 
@@ -152,7 +203,7 @@ export default function UsersPage() {
             <div className="table-wrap">
               <table>
                 <thead>
-                  <tr><th>User</th><th>Role</th><th>Status</th><th>Actions</th></tr>
+                  <tr><th>User</th><th>Role</th><th>Access</th><th>Status</th><th>Actions</th></tr>
                 </thead>
                 <tbody>
                   {shown.map((u) => {
@@ -168,6 +219,7 @@ export default function UsersPage() {
                             ["Email", u.email],
                             ["Role", u.role || "—"],
                             ["Status", u.is_active ? "Active" : "Disabled"],
+                            ["Features", describeFeatures(u)],
                             ["Account ID", u.id],
                             ["Current user", mine ? "Yes" : "No"],
                           ],
@@ -183,9 +235,15 @@ export default function UsersPage() {
                           </div>
                         </td>
                         <td><span className={`pill ${u.role === "Admin" ? "pill-admin" : "pill-staff"}`}>{u.role}</span></td>
+                        <td><span className="muted" title={describeFeatures(u)}>{u.role === "Admin" ? "Full access" : !u.features ? "All features" : u.features.length === 0 ? "No features" : `${u.features.length} feature${u.features.length === 1 ? "" : "s"}`}</span></td>
                         <td><span className={`badge ${u.is_active ? "badge-active" : "badge-inactive"}`}>{u.is_active ? "Active" : "Disabled"}</span></td>
                         <td onClick={(e) => e.stopPropagation()}>
                           <div className="row-actions">
+                            {u.role === "Staff" && (
+                              <button className="text-btn" onClick={() => { setFeatTarget(u); setFeatValue(u.features ?? null); setModalError(""); }}>
+                                <ShieldCheck size={14} /> Features
+                              </button>
+                            )}
                             <button className="text-btn" onClick={() => { setTarget(u); setPw(""); setModalError(""); }}>
                               <KeyRound size={14} /> Reset password
                             </button>
@@ -259,7 +317,7 @@ export default function UsersPage() {
                   Role
                   <select value={newUser.role}
                     onChange={(e) => setNewUser({ ...newUser, role: e.target.value })}>
-                    {staffEnabled && <option value="Staff">Staff</option>}
+                    <option value="Staff">Staff (employee)</option>
                     <option value="Admin">Admin</option>
                   </select>
                 </label>
@@ -268,11 +326,39 @@ export default function UsersPage() {
                   <input type="text" required autoComplete="new-password" value={newUser.password}
                     onChange={(e) => setNewUser({ ...newUser, password: e.target.value })} />
                 </label>
+                {newUser.role === "Staff" && (
+                  <div className="full-width">
+                    <span className="feat-title">Staff features</span>
+                    <FeatureChecklist value={newUser.features} onChange={(v) => setNewUser({ ...newUser, features: v })} />
+                  </div>
+                )}
               </div>
               {createError && <p role="alert" style={{ color: "#b91c1c" }}>{createError}</p>}
               <div className="modal-actions">
                 <button type="button" className="secondary-btn" onClick={() => setAddOpen(false)}>Cancel</button>
                 <button type="submit" className="primary-btn" disabled={busy}>{busy ? "Creating..." : "Create user"}</button>
+              </div>
+            </form>
+          </section>
+        </div>
+      )}
+
+      {featTarget && (
+        <div className="modal-backdrop" onClick={() => setFeatTarget(null)}>
+          <section className="modal" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-heading">
+              <div>
+                <h2>Staff features</h2>
+                <p>Choose which areas {featTarget.full_name} can use. Takes effect on their next sign-in and syncs to your other laptops.</p>
+              </div>
+              <button className="icon-btn" onClick={() => setFeatTarget(null)} title="Close"><X /></button>
+            </div>
+            <form onSubmit={saveFeatures}>
+              <FeatureChecklist value={featValue} onChange={setFeatValue} />
+              {modalError && <p role="alert" style={{ color: "#b91c1c" }}>{modalError}</p>}
+              <div className="modal-actions">
+                <button type="button" className="secondary-btn" onClick={() => setFeatTarget(null)}>Cancel</button>
+                <button type="submit" className="primary-btn" disabled={busy}>{busy ? "Saving..." : "Save features"}</button>
               </div>
             </form>
           </section>
